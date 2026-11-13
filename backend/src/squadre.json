@@ -1,0 +1,149 @@
+{
+  "_nota": "Registro squadre con id stabili. Gli id non vanno mai cambiati ne riassegnati: per rinominare una squadra si modifica solo nome. Fonte unica per la tabella squadre (seed a runtime) e per i test.",
+  "squadre": [
+    {
+      "id": 1,
+      "nome": "Akillians"
+    },
+    {
+      "id": 2,
+      "nome": "Atletico Galaxy"
+    },
+    {
+      "id": 3,
+      "nome": "Blue Tigers"
+    },
+    {
+      "id": 4,
+      "nome": "Cyclops"
+    },
+    {
+      "id": 5,
+      "nome": "Elektras"
+    },
+    {
+      "id": 6,
+      "nome": "Gyras"
+    },
+    {
+      "id": 7,
+      "nome": "Hazars"
+    },
+    {
+      "id": 8,
+      "nome": "JawBreakers"
+    },
+    {
+      "id": 9,
+      "nome": "Kobalts"
+    },
+    {
+      "id": 10,
+      "nome": "Lightning"
+    },
+    {
+      "id": 11,
+      "nome": "Nebolus"
+    },
+    {
+      "id": 12,
+      "nome": "Oceanic"
+    },
+    {
+      "id": 13,
+      "nome": "OEM"
+    },
+    {
+      "id": 14,
+      "nome": "Orion"
+    },
+    {
+      "id": 15,
+      "nome": "Pirates"
+    },
+    {
+      "id": 16,
+      "nome": "Pullsar"
+    },
+    {
+      "id": 17,
+      "nome": "Real Galactic"
+    },
+    {
+      "id": 18,
+      "nome": "Red Devil"
+    },
+    {
+      "id": 19,
+      "nome": "Red Tigers"
+    },
+    {
+      "id": 20,
+      "nome": "Rykers"
+    },
+    {
+      "id": 21,
+      "nome": "Septel"
+    },
+    {
+      "id": 22,
+      "nome": "Shadow"
+    },
+    {
+      "id": 23,
+      "nome": "Shining Swarm"
+    },
+    {
+      "id": 24,
+      "nome": "Snow Kids"
+    },
+    {
+      "id": 25,
+      "nome": "Stella Rossa"
+    },
+    {
+      "id": 26,
+      "nome": "Team Paradisia"
+    },
+    {
+      "id": 27,
+      "nome": "Tech Poznan"
+    },
+    {
+      "id": 28,
+      "nome": "Tecnodroid"
+    },
+    {
+      "id": 29,
+      "nome": "TecnoFull"
+    },
+    {
+      "id": 30,
+      "nome": "Thunder Bolts"
+    },
+    {
+      "id": 31,
+      "nome": "Titanium"
+    },
+    {
+      "id": 32,
+      "nome": "Twister"
+    },
+    {
+      "id": 33,
+      "nome": "Vacor"
+    },
+    {
+      "id": 34,
+      "nome": "Vulcano"
+    },
+    {
+      "id": 35,
+      "nome": "Wambas"
+    },
+    {
+      "id": 36,
+      "nome": "Xenox"
+    }
+  ]
+}

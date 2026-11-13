@@ -228,3 +228,38 @@ def registra_template(stagione: int, template_idx: int) -> None:
             ),
             {"s": stagione, "t": template_idx},
         )
+
+
+# ── Registro squadre (id stabili, vedi squadre.py) ────────────────────────────
+# Stessa logica di stagioni_generate: tabella creata a runtime perché le
+# migrazioni non girano sui volumi già inizializzati.
+
+def _ensure_squadre_table(conn) -> None:
+    conn.execute(text(
+        "CREATE TABLE IF NOT EXISTS squadre ("
+        "  id    INTEGER PRIMARY KEY,"
+        "  nome  TEXT NOT NULL UNIQUE"
+        ")"
+    ))
+
+
+def _seed_squadre(conn, registro) -> None:
+    """Inserisce le squadre del registro mancanti nella tabella. Non modifica
+    le righe esistenti (un nome già cambiato nel DB resta com'è)."""
+    righe = [{"id": s.id, "nome": s.nome} for s in registro]
+    conn.execute(
+        text("INSERT INTO squadre (id, nome) VALUES (:id, :nome) ON CONFLICT DO NOTHING"),
+        righe,
+    )
+
+
+def sincronizza_squadre() -> list[dict]:
+    """Crea la tabella `squadre` se manca, la popola dal registro
+    (`squadre.json`) e ritorna l'elenco {id, nome} ordinato per id."""
+    from src.squadre import RegistroSquadre
+    engine = get_engine()
+    with engine.begin() as conn:
+        _ensure_squadre_table(conn)
+        _seed_squadre(conn, RegistroSquadre.da_file())
+        rows = conn.execute(text("SELECT id, nome FROM squadre ORDER BY id")).mappings().all()
+    return [dict(r) for r in rows]

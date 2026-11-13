@@ -1,0 +1,238 @@
+"""
+Lettura dello storico partite per la stima del modello.
+
+Notazione dei risultati (inserimento manuale storico, vedi docs/simulatore-spec.md):
+
+    a-b              finita nei tempi regolamentari.
+    a-b [c-d]        decisa ai supplementari: a-b finale, c-d al 90'.
+    a-b (x-y)        decisa ai rigori: a-b a fine supplementari (include gli
+                     eventuali gol dei supplementari), x-y rigori. Il 90' NON è
+                     scritto.
+    a-b [c-d] (x-y)  formato combinato: supplementari con gol e poi rigori.
+                     Storicamente non usato; il motore lo produrrà.
+    *                dopo il punteggio principale: squadra che passa il turno.
+                     Solo informativo.
+
+Punteggio al 90' nelle partite ai rigori senza quadre. Si va ai rigori solo se il
+confronto (partita singola o totale andata/ritorno) è ancora in parità dopo i
+supplementari. Poiché era in parità anche al 90', i gol dei supplementari sono
+pari, (j, j), e il 90' è (a-j, b-j) per un j in 0..min(a, b). Lo stesso vale per
+i ritorni con punteggio non in parità, es. 2-1 (3-4). Quando min(a, b) = 0
+c'è un solo candidato e il 90' è osservato esattamente.
+
+Modulo puro: niente pandas, niente DB.
+"""
+from __future__ import annotations
+
+import enum
+import json
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterable, Mapping
+
+from src.squadre import RegistroSquadre
+
+Punteggio = tuple[int, int]
+
+_RX_RISULTATO = re.compile(
+    r"""^\s*
+        (?P<a>\d+)\s*-\s*(?P<b>\d+)\s*
+        (?P<asterisco>\*)?\s*
+        (?:\[\s*(?P<c>\d+)\s*-\s*(?P<d>\d+)\s*\])?\s*
+        (?:\(\s*(?P<x>\d+)\s*-\s*(?P<y>\d+)\s*\))?\s*
+    $""",
+    re.VERBOSE,
+)
+
+
+class RisultatoNonValido(ValueError):
+    """Stringa risultato non interpretabile o incoerente con la notazione."""
+
+
+class Caso(enum.Enum):
+    REGOLAMENTARE = "regolamentare"
+    SUPPLEMENTARI = "supplementari"
+    RIGORI = "rigori"
+
+
+@dataclass(frozen=True)
+class Risultato:
+    finale: Punteggio
+    """Punteggio scritto: a fine supplementari se giocati, altrimenti al 90'."""
+    novanta_scritto: Punteggio | None
+    """Punteggio al 90' tra quadre, se presente."""
+    rigori: Punteggio | None
+    asterisco: bool = False
+
+    @property
+    def caso(self) -> Caso:
+        if self.rigori is not None:
+            return Caso.RIGORI
+        if self.novanta_scritto is not None:
+            return Caso.SUPPLEMENTARI
+        return Caso.REGOLAMENTARE
+
+    @property
+    def supplementari_giocati(self) -> bool:
+        return self.caso is not Caso.REGOLAMENTARE
+
+    def candidati_90(self) -> list[Punteggio]:
+        """Punteggi al 90' compatibili con la notazione (sempre almeno uno)."""
+        if self.novanta_scritto is not None or self.caso is Caso.REGOLAMENTARE:
+            return [self.novanta_scritto or self.finale]
+        a, b = self.finale
+        return [(a - j, b - j) for j in range(min(a, b) + 1)]
+
+    @property
+    def novanta(self) -> Punteggio | None:
+        """Punteggio al 90' se determinato univocamente, altrimenti None."""
+        c = self.candidati_90()
+        return c[0] if len(c) == 1 else None
+
+    @property
+    def novanta_osservato(self) -> bool:
+        return self.novanta is not None
+
+    def gol_supplementari(self, novanta: Punteggio) -> Punteggio:
+        """Gol segnati nei supplementari dato un punteggio al 90' candidato."""
+        return (self.finale[0] - novanta[0], self.finale[1] - novanta[1])
+
+
+def parse_risultato(testo: str) -> Risultato:
+    """Interpreta una stringa risultato. Solleva RisultatoNonValido."""
+    m = _RX_RISULTATO.match(str(testo))
+    if not m:
+        raise RisultatoNonValido(f"formato non riconosciuto: {testo!r}")
+    g = m.groupdict()
+    finale = (int(g["a"]), int(g["b"]))
+    novanta = (int(g["c"]), int(g["d"])) if g["c"] is not None else None
+    rigori = (int(g["x"]), int(g["y"])) if g["x"] is not None else None
+    r = Risultato(finale=finale, novanta_scritto=novanta, rigori=rigori,
+                  asterisco=g["asterisco"] is not None)
+    _valida(r, testo)
+    return r
+
+
+def _valida(r: Risultato, testo: str) -> None:
+    if r.rigori is not None and r.rigori[0] == r.rigori[1]:
+        raise RisultatoNonValido(f"rigori in parità: {testo!r}")
+    if r.novanta_scritto is None:
+        return
+    e, f = r.gol_supplementari(r.novanta_scritto)
+    if e < 0 or f < 0:
+        raise RisultatoNonValido(f"punteggio al 90' maggiore del finale: {testo!r}")
+    if r.rigori is None and e == f:
+        # Deciso ai supplementari: il confronto era pari al 90' e non lo è più,
+        # quindi i gol dei supplementari non possono essere in parità.
+        raise RisultatoNonValido(f"supplementari decisivi ma gol supplementari in parità: {testo!r}")
+    if r.rigori is not None and (e != f or e == 0):
+        # Formato combinato: si scrive solo se i supplementari hanno avuto gol,
+        # e devono essere in parità per arrivare ai rigori.
+        raise RisultatoNonValido(f"formato combinato incoerente: {testo!r}")
+
+
+def esito_punteggio_scritto(r: Risultato) -> int:
+    """+1 vince la squadra di casa, 0 pari, -1 vince la trasferta.
+
+    Usa il punteggio scritto (dopo i supplementari) e ignora i rigori: è la
+    convenzione della tabella di Pullsar nella spec (vittoria ai rigori = pari).
+    """
+    a, b = r.finale
+    return (a > b) - (a < b)
+
+
+# ── Partite ──────────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class Partita:
+    indice: int
+    """Posizione della riga nella sorgente (per risalire al dato grezzo)."""
+    stagione: int
+    competizione: str
+    giornata: str
+    tipo: str | None
+    ordine: int
+    casa: int
+    trasferta: int
+    neutro: bool
+    risultato: Risultato
+
+    def esito_per(self, squadra_id: int) -> int:
+        """Esito (+1/0/-1) dal punto di vista di `squadra_id`, rigori = pari."""
+        e = esito_punteggio_scritto(self.risultato)
+        if squadra_id == self.casa:
+            return e
+        if squadra_id == self.trasferta:
+            return -e
+        raise ValueError(f"la squadra {squadra_id} non gioca la partita {self.indice}")
+
+
+@dataclass(frozen=True)
+class Scarto:
+    indice: int
+    motivo: str
+    riga: Mapping
+
+
+@dataclass
+class Storico:
+    partite: list[Partita] = field(default_factory=list)
+    scartate: list[Scarto] = field(default_factory=list)
+
+
+def _intero(v, default: int = 0) -> int:
+    if v is None:
+        return default
+    if isinstance(v, float) and math.isnan(v):
+        return default
+    return int(v)
+
+
+def carica_partite(righe: Iterable[Mapping], registro: RegistroSquadre | None = None) -> Storico:
+    """Converte le righe (formato export / tabella `partite`) in Partita.
+
+    Le righe senza risultato o con risultato non interpretabile finiscono in
+    `scartate`. Una squadra fuori registro o un `campo` incoerente sollevano
+    eccezione: sono errori di integrità dei dati, non partite da scartare.
+    """
+    registro = registro or RegistroSquadre.da_file()
+    storico = Storico()
+    for i, riga in enumerate(righe):
+        testo = str(riga.get("risultato") or "").strip()
+        if not testo:
+            storico.scartate.append(Scarto(i, "senza risultato", riga))
+            continue
+        try:
+            risultato = parse_risultato(testo)
+        except RisultatoNonValido as exc:
+            storico.scartate.append(Scarto(i, str(exc), riga))
+            continue
+
+        casa_nome, trasf_nome = riga["squadra_casa"], riga["squadra_trasferta"]
+        campo = str(riga.get("campo") or "").strip()
+        neutro = campo.casefold() == "neutro"
+        if not neutro and campo != casa_nome:
+            raise ValueError(
+                f"riga {i}: campo {campo!r} non è né 'Neutro' né la squadra di casa {casa_nome!r}"
+            )
+        storico.partite.append(Partita(
+            indice=i,
+            stagione=_intero(riga["stagione"]),
+            competizione=str(riga.get("Competizione") or ""),
+            giornata=str(riga.get("giornata") or ""),
+            tipo=riga.get("tipo"),
+            ordine=_intero(riga.get("ordine")),
+            casa=registro.id_di(casa_nome),
+            trasferta=registro.id_di(trasf_nome),
+            neutro=neutro,
+            risultato=risultato,
+        ))
+    return storico
+
+
+def carica_json(path: Path | str, registro: RegistroSquadre | None = None) -> Storico:
+    """Carica un file di export dell'app (`{"tipo": ..., "partite": [...]}`)."""
+    dati = json.loads(Path(path).read_text(encoding="utf-8"))
+    return carica_partite(dati["partite"], registro)
