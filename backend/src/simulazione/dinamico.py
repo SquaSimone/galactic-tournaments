@@ -245,6 +245,26 @@ class StimaDinamica:
     autovalore_min: float
     """Minimo autovalore di −∇²obiettivo all'ottimo (deve essere > 0)."""
     u: np.ndarray = field(repr=False)
+    n_partite: int = 0
+    chol_liberi: np.ndarray | None = field(default=None, repr=False)
+    """Fattore di Cholesky (triangolare inferiore) della covarianza di Laplace
+    sui parametri LIBERI u[liberi]. La somma zero per stagione è imposta per
+    riparametrizzazione (θ = T u), quindi questa covarianza è definita positiva;
+    quella sui parametri naturali (cov) è singolare nelle direzioni vincolate."""
+    liberi: np.ndarray | None = field(default=None, repr=False)
+    """Maschera dei parametri liberi in u (ρ è fisso)."""
+    dataset: dict | None = None
+    """Impronta del dataset da cui viene la stima (dati.impronta_righe)."""
+
+    def estrai(self, rng: np.random.Generator, n: int) -> np.ndarray:
+        """n estrazioni congiunte dei parametri naturali dall'approssimazione
+        di Laplace: θ = T (u + L z), z ~ N(0, I). Rispettano la somma zero."""
+        if self.chol_liberi is None:
+            raise ValueError("stima senza fattore di Cholesky")
+        z = rng.standard_normal((n, self.chol_liberi.shape[0]))
+        U = np.repeat(self.u[None, :], n, axis=0)
+        U[:, self.liberi] += z @ self.chol_liberi.T
+        return U @ self.layout.T().T
 
     @property
     def layout(self) -> Layout:
@@ -271,6 +291,20 @@ class StimaDinamica:
 
     def Tm_theta(self) -> np.ndarray:
         return self.layout.T() @ self.u
+
+    def scala_innovazione(self, stagione: int) -> float:
+        """Scala s della penalità per il passaggio (stagione − 1) → stagione.
+
+        Il moltiplicatore di rottura vale solo per i passaggi in `rotture`, che
+        sono riorganizzazioni avvenute. Per prevedere o simulare una stagione
+        futura (es. S13) si usa s, mai s·m: altrimenti la deriva eredita la
+        varianza della rottura."""
+        return self.penalita.s * self.rotture.get(stagione, 1.0)
+
+    def scale_effettive(self) -> dict[int, float]:
+        """Scala effettiva s·m nei passaggi di rottura. È la grandezza
+        determinata dai dati; la ripartizione fra s e m non lo è."""
+        return {k: self.penalita.s * m for k, m in self.rotture.items()}
 
     def lambdas(self, casa_id: int, trasferta_id: int, stagione: int, neutro: bool) -> tuple[float, float]:
         s = self.stagioni.index(stagione)
@@ -372,9 +406,11 @@ def stima_dinamica(storico: Storico, penalita: Penalita, *, rotture: dict[int, f
     theta = mod.Tm @ u
     z = mod.locali(theta)
     phi = dispersione_pearson(D, np.exp(z[:, 0]), np.exp(z[:, 1]), n_parametri_media=int(round(gdl)) - 2)
-    V = np.zeros((L.Pu, L.Pu))
-    V[np.ix_(liberi, liberi)] = phi * A_inv
-    cov = mod.Tm @ V @ mod.Tm.T
+    Vf = phi * A_inv
+    Vf = (Vf + Vf.T) / 2
+    chol = np.linalg.cholesky(Vf)
+    Tl = mod.Tm[:, liberi]
+    cov = Tl @ Vf @ Tl.T
 
     S, K = L.S, L.K
     att = theta[S:S + S * K].reshape(S, K)
@@ -387,6 +423,7 @@ def stima_dinamica(storico: Storico, penalita: Penalita, *, rotture: dict[int, f
         cov=cov, phi=phi, gdl_efficaci=gdl, obiettivo=f, loglik=ll, penalita=penalita,
         rotture={k: v for k, v in mod.rotture.items() if k in D.stagioni[1:]},
         iterazioni=it, gradiente_max=float(np.abs(g[liberi]).max()), autovalore_min=float(w.min()), u=u,
+        n_partite=D.n, chol_liberi=chol, liberi=liberi, dataset=storico.impronta,
     )
 
 
@@ -396,9 +433,13 @@ def stima_dinamica(storico: Storico, penalita: Penalita, *, rotture: dict[int, f
 # A-B e B-C. Il moltiplicatore vale per le innovazioni di tutte le squadre nel
 # passaggio S4 → S5, non per una singola squadra.
 # s e m scelti per Dawid-Sebastiani a una stagione avanti su S5-S12 (S5 fra gli
-# obiettivi è ciò che rende m stimabile): s = 0,03, m = 3. Lungo la cresta
-# s·m ≈ 0,08-0,12 i punteggi sono equivalenti; senza rottura (m = 1) il punteggio
-# peggiora di 12,9 punti, in 7 stagioni su 8.
+# obiettivi è ciò che rende m stimabile): s = 0,03, m = 3, scala effettiva nel
+# passaggio s·m = 0,09 (la cresta s·m ≈ 0,08-0,12 è equivalente: conta il
+# prodotto, m da solo non ha significato). Il punteggio NON conferma la rottura
+# da solo: contro il miglior modello senza rottura (s = 0,05) la differenza è
+# 8,8 punti, t appaiato −1,31, 4 stagioni su 8. La rottura è giustificata dal
+# cambio di formato documentato e dalla diagnostica L1, che senza rotture
+# imposte colloca i salti in S4 → S5.
 # La t (ν = 4) è solo controllo di robustezza: il punteggio non discrimina le code.
 PENALITA_SCELTA = Penalita("gauss", 0.03)
 ROTTURE_FORMATO = {5: 3.0}

@@ -248,9 +248,32 @@ Modello scelto: innovazioni gaussiane, scala s = 0,03, moltiplicata per m = 3
 per **tutte** le squadre nel passaggio S4 → S5 (scala effettiva ≈ 0,09).
 
 - Scelta fuori campione con Dawid-Sebastiani a una stagione avanti su S5–S12;
-  avere S5 fra gli obiettivi rende m stimabile. Contro m = 1 il punteggio
-  migliora di 12,9 punti, in 7 stagioni su 8. Lungo la cresta s·m ≈ 0,08–0,12
-  le combinazioni sono equivalenti.
+  avere S5 fra gli obiettivi rende m stimabile. Conta solo la scala effettiva
+  nel passaggio, s·m ≈ 0,09: lungo la cresta s·m ≈ 0,08–0,12 le combinazioni
+  sono equivalenti, e m preso da solo non ha significato.
+- **Ordine della scelta: il fatto esterno sceglie, il punteggio non obietta,
+  Pullsar valida.**
+  - *Scelta.* I due candidati ("0,05 uniforme" e "0,03 con rottura") non
+    differiscono per quanta libertà danno al modello ma per dove la mettono.
+    Il modello uniforme afferma che ogni stagione poteva muoversi di quel
+    tanto, il che contraddice il fatto documentato che S5 è stata una
+    riorganizzazione. La scelta è strutturale, non guidata dai dati; la
+    diagnostica L1, senza rotture imposte, colloca comunque i salti in S4 → S5.
+  - *Il punteggio non obietta.* Contro il miglior modello senza rottura
+    (s = 0,05): 8,8 punti a favore della rottura, t appaiato −1,31, 4 stagioni
+    su 8 (a parità di s = 0,03 sarebbe −12,9 e t −2,29, ma quel confronto
+    penalizza il modello uniforme). Il punteggio a una stagione avanti ha poca
+    potenza su questa distinzione: l'informazione su dove sta la libertà arriva
+    quasi solo dalla stagione S5, e su S5 il modello uniforme prevede quasi
+    altrettanto bene (−0,3 punti). Il suo silenzio è un non-risultato atteso,
+    non un'obiezione; per lo stesso motivo non distingue le code.
+  - *Pullsar valida.* Il modello uniforme s = 0,05 supera la soglia sul salto
+    (z 2,4) ma non quella sulla quota (32% della variazione contro il 78% del
+    modello scelto). È una validazione, non una prova della scelta: usare il
+    criterio di validazione per scegliere il modello lo svuoterebbe.
+- **Per prevedere o simulare stagioni future si usa s, mai s·m**: il
+  moltiplicatore descrive una riorganizzazione avvenuta, non la variabilità
+  normale fra stagioni (`StimaDinamica.scala_innovazione`).
 - Il punteggio non discrimina le code: gaussiana e t con ν da 2 a 8 stanno
   entro 2,4 punti su ≈ 8230 (t appaiato < 2). Per questo la t resta un
   controllo di robustezza. Con la t i momenti predittivi non esistono
@@ -270,3 +293,45 @@ per **tutte** le squadre nel passaggio S4 → S5 (scala effettiva ≈ 0,09).
   media (0,00).
 - φ ≈ 0,73 anche sul modello dinamico: la sottodispersione non dipende dalla
   staticità del passo 1a.
+
+### 10.7 Persistenza delle stime (passo 2)
+
+- `stime_modello`: una riga per ogni stima, mai sovrascritta. Contiene la
+  provenienza completa (configurazione JSON: penalità, s, rotture e scala
+  effettiva, ρ, φ, gradi di libertà efficaci, versione del parser e del
+  modello, stagioni, squadre, parametri globali, impronta del dataset), i
+  parametri (θ naturale e u libero) e l'incertezza completa: il **fattore di
+  Cholesky della covarianza di Laplace sui parametri liberi u**, in forma
+  triangolare compatta (metà dello spazio della covarianza piena). La somma
+  zero per stagione è imposta per riparametrizzazione (θ = T u), quindi la
+  covarianza su u è definita positiva e la Cholesky esiste; quella sui
+  parametri naturali è singolare e si ricostruisce come T_l L Lᵀ T_lᵀ. Le
+  estrazioni del passo 6 sono congiunte (`StimaDinamica.estrai`,
+  θ = T (u + L z)): la somma zero correla le squadre fra loro e μ_s, h sono
+  correlati con tutto, quindi deviazioni standard e covarianze fra stagioni
+  consecutive non bastano.
+- Impronta del dataset: numero di righe e SHA-256 delle partite in forma
+  canonica (indipendente dall'ordine e dagli id), salvata in
+  `stime_modello.impronta_dataset` e nella configurazione.
+- `forze_squadra`: una riga per squadra e stagione con valori stimati,
+  deviazioni standard (attacco, difesa, forza, salto di forza dalla stagione
+  precedente), valori manuali e centrocampo. Una nuova stima aggiorna solo le
+  colonne stimate; il motore usa il manuale quando c'è, altrimenti lo stimato.
+- Centrocampo: unico per squadra, replicato su tutte le sue stagioni (anche
+  quelle aggiunte da stime successive), valore neutro 0, vincolo [−1, 1].
+- Stima e salvataggio: `python -m src.simulazione.salva_stima` (partite dal
+  DB; `--json` da un export, `--prova` senza salvare).
+
+### 10.8 Campione congelato e dati di produzione
+
+`sample-data/sample-all-seasons.json` è una **fixture congelata**: è lo storico
+al 2 novembre 2026, con 3 partite della S12 senza risultato (7079 valide su
+7082). Tutti i numeri di questa specifica e i test golden (3,4383 gol,
++0,5679 in casa, tabella di Pullsar, φ, rottura) sono riferiti a quel file, la
+cui impronta è fissata in un test: se il file cambia, il test fallisce e
+riallinearlo diventa una decisione esplicita.
+
+Il DB di produzione evolve per conto suo (la S12 è stata completata con le 3
+partite mancanti, 7082 valide su 7082; arriveranno nuove stagioni). Le stime
+salvate dal DB portano la propria impronta del dataset, quindi si sa sempre da
+quali dati vengono. Il campione non va riallineato a ogni cambiamento del DB.

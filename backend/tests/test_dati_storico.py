@@ -113,3 +113,23 @@ def test_pullsar_per_stagione(storico, registro, pullsar):
             vinte[p.stagione] += p.esito_per(sid) == 1
     ottenuto = {str(s): round(100 * vinte[s] / giocate[s]) for s in sorted(giocate)}
     assert ottenuto == pullsar["vittorie_pct_per_stagione"]
+
+
+# Impronta del campione congelato (spec 10.8). Il campione è una fixture: NON
+# segue il DB di produzione. Se questo test fallisce, il file è stato cambiato:
+# riallinearlo è una decisione esplicita che richiede di ribasare i test golden.
+IMPRONTA_CAMPIONE = "cc4794dfc812aafd4be0774d8b0135bd29b710b5d2d54911c186d13242eef469"
+
+
+def test_campione_congelato(storico):
+    assert storico.impronta == {"righe": 7082, "sha256": IMPRONTA_CAMPIONE}
+
+
+def test_impronta_indipendente_dall_ordine_e_sensibile_ai_risultati(righe_campione):
+    from src.simulazione.dati import impronta_righe
+    base = impronta_righe(righe_campione)
+    assert impronta_righe(list(reversed(righe_campione))) == base
+    modificate = [dict(r) for r in righe_campione]
+    modificate[6831]["risultato"] = "1-0"  # una delle 3 partite vuote della S12
+    assert impronta_righe(modificate)["sha256"] != base["sha256"]
+    assert impronta_righe([{**r, "id": 99} for r in righe_campione]) == base  # l'id non conta

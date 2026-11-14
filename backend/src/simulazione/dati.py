@@ -25,6 +25,7 @@ Modulo puro: niente pandas, niente DB.
 from __future__ import annotations
 
 import enum
+import hashlib
 import json
 import math
 import re
@@ -35,6 +36,10 @@ from typing import Iterable, Mapping
 from src.squadre import RegistroSquadre
 
 Punteggio = tuple[int, int]
+
+# Versione della lettura dei risultati: va salvata con ogni stima (provenienza).
+# Incrementarla se cambia l'interpretazione della notazione o dei contesti.
+VERSIONE_PARSER = "1"
 
 _RX_RISULTATO = re.compile(
     r"""^\s*
@@ -180,6 +185,27 @@ class Scarto:
 class Storico:
     partite: list[Partita] = field(default_factory=list)
     scartate: list[Scarto] = field(default_factory=list)
+    impronta: dict | None = None
+    """Impronta del dataset da cui è stato letto (vedi `impronta_righe`);
+    None per gli storici costruiti a mano (es. sottoinsiemi di stagioni)."""
+
+
+def _riga_canonica(riga: Mapping) -> list:
+    return [
+        _intero(riga.get("stagione")), str(riga.get("Competizione") or ""), str(riga.get("giornata") or ""),
+        str(riga.get("tipo") or ""), _intero(riga.get("ordine")), str(riga.get("squadra_casa") or ""),
+        str(riga.get("squadra_trasferta") or ""), str(riga.get("campo") or "").strip(),
+        str(riga.get("risultato") or "").strip(),
+    ]
+
+
+def impronta_righe(righe: list[Mapping]) -> dict:
+    """Conteggio e SHA-256 delle righe in forma canonica, indipendente
+    dall'ordine e dai campi tecnici (id). Va salvata con ogni stima, così si sa
+    sempre da quali dati viene."""
+    canon = sorted(_riga_canonica(r) for r in righe)
+    h = hashlib.sha256(json.dumps(canon, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    return {"righe": len(canon), "sha256": h.hexdigest()}
 
 
 def _intero(v, default: int = 0) -> int:
@@ -198,7 +224,8 @@ def carica_partite(righe: Iterable[Mapping], registro: RegistroSquadre | None = 
     eccezione: sono errori di integrità dei dati, non partite da scartare.
     """
     registro = registro or RegistroSquadre.da_file()
-    storico = Storico()
+    righe = list(righe)
+    storico = Storico(impronta=impronta_righe(righe))
     for i, riga in enumerate(righe):
         testo = str(riga.get("risultato") or "").strip()
         if not testo:

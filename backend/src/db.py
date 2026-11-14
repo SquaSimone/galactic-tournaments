@@ -2,7 +2,10 @@
 Connessione PostgreSQL e helper per salvataggio/lettura partite.
 """
 import os
-from sqlalchemy import create_engine, text, bindparam
+from sqlalchemy import (
+    CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, MetaData,
+    PrimaryKeyConstraint, Table, Text, bindparam, create_engine, func, insert, text,
+)
 from sqlalchemy.engine import Engine
 import pandas as pd
 
@@ -263,3 +266,161 @@ def sincronizza_squadre() -> list[dict]:
         _seed_squadre(conn, RegistroSquadre.da_file())
         rows = conn.execute(text("SELECT id, nome FROM squadre ORDER BY id")).mappings().all()
     return [dict(r) for r in rows]
+
+
+# ── Stime del modello e forze per squadra (simulatore, passo 2) ──────────────
+# Stessa definizione per Postgres e SQLite (test). La migration 004 è la
+# versione SQL per Postgres; l'app crea comunque le tabelle a runtime.
+
+_meta_simulatore = MetaData()
+
+stime_modello = Table(
+    "stime_modello", _meta_simulatore,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("creata", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    Column("modello", Text, nullable=False),
+    Column("configurazione", Text, nullable=False),   # JSON: provenienza completa
+    Column("versione_parser", Text, nullable=False),
+    Column("versione_modello", Text, nullable=False),
+    Column("phi", Float),
+    Column("loglik", Float),
+    Column("obiettivo", Float),
+    Column("n_partite", Integer),
+    Column("impronta_dataset", Text),                   # sha256 delle partite usate
+    Column("theta", LargeBinary, nullable=False),       # parametri naturali (npy)
+    Column("u", LargeBinary, nullable=False),           # parametri liberi (npy)
+    Column("chol_u", LargeBinary, nullable=False),      # Cholesky della covarianza su u liberi (npy, compatta)
+    Column("note", Text),
+)
+
+forze_squadra = Table(
+    "forze_squadra", _meta_simulatore,
+    Column("squadra_id", Integer, ForeignKey("squadre.id"), nullable=False),
+    Column("stagione", Integer, nullable=False),
+    Column("stima_id", Integer, ForeignKey("stime_modello.id")),
+    Column("att_stimato", Float),
+    Column("dif_stimato", Float),
+    Column("se_att", Float),
+    Column("se_dif", Float),
+    Column("se_forza", Float),
+    Column("se_salto_forza", Float),        # sd di (att+dif)_s − (att+dif)_{s−1}
+    Column("att_manuale", Float),           # NULL = si usa il valore stimato
+    Column("dif_manuale", Float),
+    Column("centrocampo", Float, nullable=False, server_default=text("0")),
+    Column("aggiornato", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    PrimaryKeyConstraint("squadra_id", "stagione"),
+    CheckConstraint("centrocampo >= -1 AND centrocampo <= 1", name="ck_forze_centrocampo"),
+)
+
+# Serve solo a risolvere la chiave esterna: la tabella la crea _ensure_squadre_table.
+Table("squadre", _meta_simulatore,
+      Column("id", Integer, primary_key=True, autoincrement=False),
+      Column("nome", Text, nullable=False, unique=True))
+
+_NON_TOCCARE = object()
+
+
+def _ensure_forze_tables(conn) -> None:
+    from src.squadre import RegistroSquadre
+    _ensure_squadre_table(conn)
+    _seed_squadre(conn, RegistroSquadre.da_file())
+    _meta_simulatore.create_all(conn, tables=[stime_modello, forze_squadra], checkfirst=True)
+
+
+def _salva_stima(conn, record: dict, righe: list[dict], note: str | None = None) -> int:
+    """Inserisce la stima e aggiorna i valori stimati in forze_squadra.
+    Non tocca mai att_manuale, dif_manuale e centrocampo delle righe esistenti;
+    le righe nuove ereditano il centrocampo già assegnato alla squadra."""
+    _ensure_forze_tables(conn)
+    stima_id = conn.execute(insert(stime_modello).values(**record, note=note)).inserted_primary_key[0]
+    centro = dict(conn.execute(text(
+        "SELECT squadra_id, MAX(centrocampo) FROM forze_squadra GROUP BY squadra_id")).fetchall())
+    parametri = [{**r, "stima_id": stima_id, "centrocampo": centro.get(r["squadra_id"], 0.0)} for r in righe]
+    conn.execute(text(
+        "INSERT INTO forze_squadra (squadra_id, stagione, stima_id, att_stimato, dif_stimato, "
+        "  se_att, se_dif, se_forza, se_salto_forza, centrocampo, aggiornato) "
+        "VALUES (:squadra_id, :stagione, :stima_id, :att_stimato, :dif_stimato, "
+        "  :se_att, :se_dif, :se_forza, :se_salto_forza, :centrocampo, CURRENT_TIMESTAMP) "
+        "ON CONFLICT (squadra_id, stagione) DO UPDATE SET "
+        "  stima_id = excluded.stima_id, att_stimato = excluded.att_stimato, "
+        "  dif_stimato = excluded.dif_stimato, se_att = excluded.se_att, se_dif = excluded.se_dif, "
+        "  se_forza = excluded.se_forza, se_salto_forza = excluded.se_salto_forza, "
+        "  aggiornato = CURRENT_TIMESTAMP"
+    ), parametri)
+    return int(stima_id)
+
+
+def _leggi_forze(conn, stagione: int | None = None) -> list[dict]:
+    """Forze per squadra e stagione. att e dif sono i valori effettivi: il
+    manuale quando c'è, altrimenti lo stimato (il motore legge questi)."""
+    _ensure_forze_tables(conn)
+    sql = (
+        "SELECT f.squadra_id, s.nome, f.stagione, f.stima_id, "
+        "  COALESCE(f.att_manuale, f.att_stimato) AS att, COALESCE(f.dif_manuale, f.dif_stimato) AS dif, "
+        "  f.att_stimato, f.dif_stimato, f.att_manuale, f.dif_manuale, "
+        "  f.se_att, f.se_dif, f.se_forza, f.se_salto_forza, f.centrocampo "
+        "FROM forze_squadra f JOIN squadre s ON s.id = f.squadra_id "
+        + ("WHERE f.stagione = :st " if stagione is not None else "")
+        + "ORDER BY f.stagione, f.squadra_id"
+    )
+    righe = conn.execute(text(sql), {"st": stagione}).mappings().all()
+    return [{**dict(r), "modificato": r["att_manuale"] is not None or r["dif_manuale"] is not None}
+            for r in righe]
+
+
+def _imposta_manuale(conn, squadra_id: int, stagione: int, att=_NON_TOCCARE, dif=_NON_TOCCARE) -> bool:
+    """Valori manuali di attacco/difesa. None li cancella (torna lo stimato);
+    un argomento omesso resta com'è."""
+    campi = {k: v for k, v in (("att_manuale", att), ("dif_manuale", dif)) if v is not _NON_TOCCARE}
+    if not campi:
+        return False
+    sets = ", ".join(f"{k} = :{k}" for k in campi)
+    res = conn.execute(text(
+        f"UPDATE forze_squadra SET {sets}, aggiornato = CURRENT_TIMESTAMP "
+        "WHERE squadra_id = :sid AND stagione = :st"), {**campi, "sid": squadra_id, "st": stagione})
+    return res.rowcount > 0
+
+
+def _imposta_centrocampo(conn, squadra_id: int, valore: float) -> int:
+    """Centrocampo della squadra, replicato su tutte le sue stagioni."""
+    if not -1.0 <= valore <= 1.0:
+        raise ValueError("il centrocampo deve stare fra -1 e +1")
+    res = conn.execute(text(
+        "UPDATE forze_squadra SET centrocampo = :v, aggiornato = CURRENT_TIMESTAMP "
+        "WHERE squadra_id = :sid"), {"v": valore, "sid": squadra_id})
+    return res.rowcount
+
+
+def _leggi_stima(conn, stima_id: int | None = None) -> dict | None:
+    """Record completo di una stima (l'ultima se stima_id è None)."""
+    _ensure_forze_tables(conn)
+    if stima_id is None:
+        r = conn.execute(text("SELECT * FROM stime_modello ORDER BY id DESC LIMIT 1")).mappings().first()
+    else:
+        r = conn.execute(text("SELECT * FROM stime_modello WHERE id = :i"), {"i": stima_id}).mappings().first()
+    return dict(r) if r else None
+
+
+def salva_stima(record: dict, righe: list[dict], note: str | None = None) -> int:
+    with get_engine().begin() as conn:
+        return _salva_stima(conn, record, righe, note)
+
+
+def leggi_forze(stagione: int | None = None) -> list[dict]:
+    with get_engine().begin() as conn:
+        return _leggi_forze(conn, stagione)
+
+
+def imposta_manuale(squadra_id: int, stagione: int, att=_NON_TOCCARE, dif=_NON_TOCCARE) -> bool:
+    with get_engine().begin() as conn:
+        return _imposta_manuale(conn, squadra_id, stagione, att, dif)
+
+
+def imposta_centrocampo(squadra_id: int, valore: float) -> int:
+    with get_engine().begin() as conn:
+        return _imposta_centrocampo(conn, squadra_id, valore)
+
+
+def leggi_stima(stima_id: int | None = None) -> dict | None:
+    with get_engine().begin() as conn:
+        return _leggi_stima(conn, stima_id)

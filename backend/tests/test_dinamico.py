@@ -187,3 +187,15 @@ def test_robustezza_t(scelto, storico, pullsar):
     d, sd = t.salto(pullsar["squadra_id"], 4, 5)
     assert d / sd > 2
     assert all(abs(e.z) < 2 for e in verifica_era(t, storico, pullsar["squadra_id"], [(1, 4), (5, 12)]))
+
+
+def test_previsione_in_avanti_usa_s_non_s_per_m(scelto):
+    """Il moltiplicatore descrive la riorganizzazione di S5: la S13 (e ogni
+    stagione non in `rotture`) usa s."""
+    s = PENALITA_SCELTA.s
+    assert scelto.scala_innovazione(5) == pytest.approx(s * ROTTURE_FORMATO[5])
+    assert scelto.scala_innovazione(13) == pytest.approx(s)
+    assert scelto.scala_innovazione(6) == pytest.approx(s)
+    assert scelto.scale_effettive() == {5: pytest.approx(0.09)}
+    # Lo stesso vale per la varianza predittiva del punteggio fuori campione.
+    assert varianza_innovazione(scelto.penalita, scelto.phi) == pytest.approx(scelto.phi * s ** 2)
