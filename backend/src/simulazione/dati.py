@@ -232,6 +232,43 @@ def carica_partite(righe: Iterable[Mapping], registro: RegistroSquadre | None = 
     return storico
 
 
+def fase_a_punti(giornata: str) -> bool:
+    """Giornate di campionato o di girone: nessun supplementare."""
+    return "Giornata" in giornata or "Girone" in giornata
+
+
+def contesti_supplementari(storico: Storico) -> dict[int, int | None]:
+    """Per ogni partita (per `indice`), quando si giocano i supplementari.
+
+    None: mai (fase a punti, oppure andata di un doppio confronto).
+    d (intero): si giocano se la differenza reti al 90' casa − trasferta vale d.
+    Gara secca: d = 0. Ritorno con andata u-v (u = gol di chi al ritorno gioca
+    in trasferta): il totale è pari quando x − y = u − v.
+
+    La regola è ricavata dalla struttura dei nomi delle giornate; i test la
+    confrontano con tutti i supplementari dello storico.
+    """
+    per_giornata: dict[tuple, list[Partita]] = {}
+    for p in storico.partite:
+        per_giornata.setdefault((p.stagione, p.competizione, p.giornata), []).append(p)
+
+    contesti: dict[int, int | None] = {}
+    for p in storico.partite:
+        if fase_a_punti(p.giornata) or "Andata" in p.giornata:
+            contesti[p.indice] = None
+        elif "Ritorno" in p.giornata:
+            chiave = (p.stagione, p.competizione, p.giornata.replace("Ritorno", "Andata"))
+            andate = [q for q in per_giornata.get(chiave, [])
+                      if q.casa == p.trasferta and q.trasferta == p.casa]
+            if len(andate) != 1:
+                raise ValueError(f"ritorno senza andata univoca: partita {p.indice} ({p.giornata})")
+            u, v = andate[0].risultato.finale
+            contesti[p.indice] = u - v
+        else:
+            contesti[p.indice] = 0
+    return contesti
+
+
 def carica_json(path: Path | str, registro: RegistroSquadre | None = None) -> Storico:
     """Carica un file di export dell'app (`{"tipo": ..., "partite": [...]}`)."""
     dati = json.loads(Path(path).read_text(encoding="utf-8"))

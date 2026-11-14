@@ -83,6 +83,25 @@ def test_supplementari_decisivi_mai_in_parita(storico):
             assert e != f and e >= 0 and f >= 0
 
 
+def test_contesti_supplementari_coerenti_con_lo_storico(storico):
+    """La regola su quando si giocano i supplementari spiega tutto lo storico:
+    - ogni partita con supplementari ha un contesto che li prevede, e il suo 90'
+      (o ogni candidato, se censurato) soddisfa la condizione;
+    - nessuna partita finita nei regolamentari soddisfa la condizione."""
+    from src.simulazione.dati import contesti_supplementari
+    ctx = contesti_supplementari(storico)
+    assert set(ctx) == {p.indice for p in storico.partite}
+    for p in storico.partite:
+        d = ctx[p.indice]
+        r = p.risultato
+        if r.supplementari_giocati:
+            assert d is not None, p
+            assert all(x - y == d for x, y in r.candidati_90()), p
+        elif d is not None:
+            x, y = r.finale
+            assert x - y != d, p
+
+
 def test_pullsar_per_stagione(storico, registro, pullsar):
     """Tabella della spec (sezione 4), squadra identificata per id."""
     sid = pullsar["squadra_id"]

@@ -142,3 +142,88 @@ stimare un effetto competizione o ignorarlo nella prima versione.
 
 Dixon & Coles (1997), *Modelling Association Football Scores and Inefficiencies
 in the Football Betting Market*, Applied Statistics 46(2).
+
+## 10. Deviazioni dalla specifica (decise durante l'implementazione)
+
+Ogni voce riporta la verifica sui dati che l'ha motivata. Le cifre si
+riproducono con i test in `backend/tests/`.
+
+### 10.1 Marginali sottodisperse: quasi-Poisson per la media, ρ = 0
+
+I gol non seguono una Poisson: sono **sottodispersi**. Sul modello statico del
+passo 1a la dispersione di Pearson dei gol al 90' per lato è
+**φ = Σ (y − λ)² / λ / (N − p) ≈ 0,73** (Poisson: 1), sotto 1 in tutte le 12
+stagioni (0,55–0,80 come rapporto Σ(y − λ)² / Σλ). Il modello statico ignora
+la variazione nel tempo delle forze, che gonfia φ: il valore vero è più basso.
+
+Gol per lato, osservati contro attesi Poisson: 0 gol 2526 contro 3041, 3 gol
+2400 contro 1896, 5 gol 233 contro 399, 6 gol 59 contro 159, 7 gol 10 contro
+60. Celle basse: 1-0 251 contro 459, 0-1 189 contro 365.
+
+Conseguenze:
+
+- **Media (passi 1a, 1b).** La Poisson resta come quasi-verosimiglianza per la
+  media log-lineare della sezione 3, che è stimata in modo consistente anche
+  con la varianza mal specificata. Errori standard robusti (sandwich sulle
+  partite); φ entra nella covarianza di Laplace del passo 1b. La selezione di
+  σ a una stagione avanti usa il punteggio di Dawid-Sebastiani (solo media e
+  varianza), non la log-score.
+- **Correzione Dixon-Coles disattivata (ρ = 0).** Stimata, ρ finisce contro il
+  limite di ammissibilità di τ (≈ −0,19, imposto da partite con λ ≈ 5): cerca
+  di correggere un deficit che riguarda tutte e quattro le celle 0-0, 1-0,
+  0-1, 1-1, mentre τ sposta solo probabilità al loro interno. Non è evidenza
+  di dipendenza.
+- **Distribuzione condizionata (prima del passo 3).** Il motore ha bisogno
+  della pmf completa. Candidata preferita: Poisson pesata sui conteggi 0..K,
+  parametrizzata sulla media (E[y] = λ, risolvendo il parametro sottostante
+  λ*), che contiene la Poisson come caso particolare (K + 1 parametri in più,
+  peso della coda fissato a 1). La COM-Poisson (ν ≈ 1,55) migliora molto
+  (LR 632 a medie fisse) ma non riproduce l'eccesso di squadre a 3 gol. La
+  dipendenza fra i due punteggi va rivalutata dopo aver fissato le marginali.
+
+### 10.2 Fattore campo su entrambe le λ
+
+La sezione 3 mette il fattore campo solo su λ_casa. I dati la respingono:
+con `log λ_trasferta = … − h_dif` si stima h_att ≈ 0,197 e h_dif ≈ 0,126
+(z ≈ 6,7; LR di quasi-verosimiglianza ≈ 41 su 1 gdl). La scomposizione è
+identificata solo grazie alle partite in campo neutro (66–69 per stagione), su
+cui il fattore campo è nullo. h_att + h_dif ≈ 0,32 coincide con il vantaggio in
+scala log ricavato dalle medie grezze.
+
+### 10.3 Supplementari e rigori
+
+La spec non li modella; il formato dei risultati e la verosimiglianza delle
+partite ai rigori li richiedono.
+
+- Si giocano fuori dalle fasi a punti e dalle andate: in gara secca se al 90'
+  la differenza reti è 0, al ritorno se pareggia il totale. Nessuna regola dei
+  gol in trasferta. La regola spiega tutto lo storico senza eccezioni.
+- Incrementi dei supplementari: Pois(r λ/3) per lato, celle in parità × κ_tie,
+  rinormalizzato. Con marginali Poisson r ≈ 0,72 e κ_tie ≈ 0,43 (z ≈ −5):
+  valori da ristimare quando sarà scelta la famiglia della sezione 10.1.
+- Rigori: 0,5 fisso, parametro esposto ma non stimato (decisi a mano senza un
+  meccanismo). L'avanzamento nelle coppe non va usato come segnale di forza.
+- Notazione: nelle partite ai rigori il punteggio scritto è a fine
+  supplementari, quindi il 90' è censurato (88 partite su 100):
+  candidati (a − j, b − j), j = 0..min(a, b). Il motore scriverà il formato
+  combinato `a-b [c-d] (x-y)` quando ci sono gol nei supplementari e poi i
+  rigori.
+
+### 10.4 Centrocampo (sezione 5)
+
+Parametro d'autore, mai stimato: posizione m ∈ [−1, 1] su un asse di stile,
+che entra come κ·|m_i − m_j| su entrambe le log λ e cambia solo quanti gol
+produce un accoppiamento. Aggiustamento iterativo per squadra (a_i) che
+conserva il totale atteso di ogni squadra sul calendario di riferimento
+(frequenze delle coppie nelle ultime stagioni, totali attesi con i parametri
+della stagione simulata). κ si tara sui moltiplicatori dopo l'aggiustamento.
+Dettagli e verifiche nel passo dedicato.
+
+### 10.5 Test di Pullsar sulla media
+
+Finché la pmf non è fissata, il test per era (S1–4 contro S5–12) usa la
+differenza reti al 90', osservata in tutte le partite, con varianza φλ più
+l'incertezza dei parametri. Il modello statico lo fallisce (z ≈ −5,0 in S1–4,
++2,9 in S5–12); il modello dinamico deve passarlo. La tabella della sezione 4
+(vittorie dopo i supplementari, rigori come pareggio) resta come verifica sui
+dati.
