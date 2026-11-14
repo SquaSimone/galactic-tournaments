@@ -335,3 +335,7 @@ Il DB di produzione evolve per conto suo (la S12 è stata completata con le 3
 partite mancanti, 7082 valide su 7082; arriveranno nuove stagioni). Le stime
 salvate dal DB portano la propria impronta del dataset, quindi si sa sempre da
 quali dati vengono. Il campione non va riallineato a ogni cambiamento del DB.
+
+I dati esatti della prima stima salvata (stima 1) sono versionati in
+`snapshots/snapshot-2026-11-14.json`, con impronta verificata da un test. Gli
+snapshot si committano solo per i passaggi che vale la pena poter ricostruire.

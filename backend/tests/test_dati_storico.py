@@ -133,3 +133,13 @@ def test_impronta_indipendente_dall_ordine_e_sensibile_ai_risultati(righe_campio
     modificate[6831]["risultato"] = "1-0"  # una delle 3 partite vuote della S12
     assert impronta_righe(modificate)["sha256"] != base["sha256"]
     assert impronta_righe([{**r, "id": 99} for r in righe_campione]) == base  # l'id non conta
+
+
+def test_snapshot_della_stima_1():
+    """Lo snapshot versionato è esattamente il dataset della stima 1."""
+    from conftest import REPO
+    from src.simulazione.dati import carica_json
+    st = carica_json(REPO / "snapshots" / "snapshot-2026-11-14.json")
+    assert st.impronta == {"righe": 7082,
+                           "sha256": "86aae77307eb9a3f8a9d5dde04f91dd21f26eb319ffd89e3b2ffdef334cf1475"}
+    assert len(st.partite) == 7082 and not st.scartate
