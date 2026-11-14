@@ -224,6 +224,49 @@ Dettagli e verifiche nel passo dedicato.
 Finché la pmf non è fissata, il test per era (S1–4 contro S5–12) usa la
 differenza reti al 90', osservata in tutte le partite, con varianza φλ più
 l'incertezza dei parametri. Il modello statico lo fallisce (z ≈ −5,0 in S1–4,
-+2,9 in S5–12); il modello dinamico deve passarlo. La tabella della sezione 4
++2,9 in S5–12); il modello dinamico scelto (10.6) lo passa (−1,66 e +1,10).
+Poiché è un residuo in campione, z si calibra sulle 36 squadre: per ognuna il
+massimo |z| su tutte le 11 divisioni S1..Sk | S(k+1)..S12 (la divisione S1–4 è
+stata scelta guardando Pullsar). La tabella della sezione 4
 (vittorie dopo i supplementari, rigori come pareggio) resta come verifica sui
 dati.
+
+### 10.6 Forze dinamiche: rottura di formato in S5
+
+Cronologia dei formati ricostruita dai dati (partite per stagione):
+
+| Passaggio | Cambiamento | Portata |
+|---|---|---|
+| S2 → S3 | Cup of 8 (8 squadre, 7 partite) sostituita da Cup of 10 (10 squadre, 9 partite) | coppa minore |
+| S3 → S4 | Kings League: "Playout Lega B – Finali", solo in S4 (2 partite) | trascurabile |
+| S4 → S5 | Kings League da due leghe (A 16, B 20) a tre (A 16, B 12, C 8); playoff/playout A-B e B-C | tutte le 36 squadre |
+
+Le altre competizioni hanno lo stesso numero di partite e di squadre in tutte
+le 12 stagioni. Simone conferma il cambiamento di S5.
+
+Modello scelto: innovazioni gaussiane, scala s = 0,03, moltiplicata per m = 3
+per **tutte** le squadre nel passaggio S4 → S5 (scala effettiva ≈ 0,09).
+
+- Scelta fuori campione con Dawid-Sebastiani a una stagione avanti su S5–S12;
+  avere S5 fra gli obiettivi rende m stimabile. Contro m = 1 il punteggio
+  migliora di 12,9 punti, in 7 stagioni su 8. Lungo la cresta s·m ≈ 0,08–0,12
+  le combinazioni sono equivalenti.
+- Il punteggio non discrimina le code: gaussiana e t con ν da 2 a 8 stanno
+  entro 2,4 punti su ≈ 8230 (t appaiato < 2). Per questo la t resta un
+  controllo di robustezza. Con la t i momenti predittivi non esistono
+  (E[exp(η)] diverge): nel punteggio l'innovazione t è trattata come gaussiana
+  di pari varianza. Una penalità t con parametro ν nell'obiettivo non riscalato
+  corrisponde a una t con ν' = (ν + 1)/φ − 1 gradi di libertà.
+- La diagnostica L1 (s = 0,05), senza alcuna rottura imposta, mette il 93%
+  della variazione di Pullsar in S4 → S5 e salti simultanei a Xenox e Kobalts.
+- Risultato su Pullsar: salto di forza S4 → S5 di +0,33 (sd 0,077, z ≈ 4,3),
+  78% della variazione S1 → S12; z per era −1,66 e +1,10. Calibrazione sulle 36
+  squadre: senza rottura Pullsar è un valore anomalo (3,20 contro 1,60 della
+  seconda); con la rottura resta prima ma dentro il gruppo (1,66 contro 1,46),
+  nessuna squadra supera 2.
+- Calendario: la forza media degli avversari di Pullsar sale da −0,01 (S1–4) a
+  +0,08 (S5–12), quindi il salto non è un effetto calendario. In S5 Pullsar
+  gioca in Lega C, ma il calendario complessivo di quella stagione è nella
+  media (0,00).
+- φ ≈ 0,73 anche sul modello dinamico: la sottodispersione non dipende dalla
+  staticità del passo 1a.

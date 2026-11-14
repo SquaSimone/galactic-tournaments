@@ -292,6 +292,20 @@ class Stima:
         return (math.exp(m + self.att[i] - self.dif[j] + self.h_att * h),
                 math.exp(m + self.att[j] - self.dif[i] - self.h_dif * h))
 
+    def riga_eta(self, stagione: int, attacca: int, difende: int, casa: float, segno_h: float) -> np.ndarray:
+        """Gradiente di η = μ_s + att_attacca − dif_difende ± h·casa nei parametri
+        naturali [μ (S), att (K), dif (K), h_att, h_dif, ρ, log r, log κ]."""
+        S, K = len(self.stagioni), len(self.squadre)
+        r = np.zeros(S + 2 * K + 5)
+        r[self.stagioni.index(stagione)] = 1.0
+        r[S + self.squadre.index(attacca)] = 1.0
+        r[S + K + self.squadre.index(difende)] = -1.0
+        if segno_h > 0:
+            r[S + 2 * K] = casa
+        else:
+            r[S + 2 * K + 1] = -casa
+        return r
+
     def to_dict(self) -> dict:
         se = np.sqrt(np.diag(self.cov))
         S, K = len(self.stagioni), len(self.squadre)
