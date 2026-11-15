@@ -312,6 +312,17 @@ forze_squadra = Table(
     CheckConstraint("centrocampo >= -1 AND centrocampo <= 1", name="ck_forze_centrocampo"),
 )
 
+# Puntatore alla stima corrente: quella che motore e pagine leggono. Una sola
+# riga (id = 1). stime_modello è append-only; i valori stimati in forze_squadra
+# sono sempre quelli della stima corrente (forze_squadra.stima_id lo dichiara).
+stima_corrente = Table(
+    "stima_corrente", _meta_simulatore,
+    Column("id", Integer, primary_key=True, autoincrement=False),
+    Column("stima_id", Integer, ForeignKey("stime_modello.id"), nullable=False),
+    Column("impostata", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    CheckConstraint("id = 1", name="ck_stima_corrente_unica"),
+)
+
 # Serve solo a risolvere la chiave esterna: la tabella la crea _ensure_squadre_table.
 Table("squadre", _meta_simulatore,
       Column("id", Integer, primary_key=True, autoincrement=False),
@@ -324,15 +335,55 @@ def _ensure_forze_tables(conn) -> None:
     from src.squadre import RegistroSquadre
     _ensure_squadre_table(conn)
     _seed_squadre(conn, RegistroSquadre.da_file())
-    _meta_simulatore.create_all(conn, tables=[stime_modello, forze_squadra], checkfirst=True)
+    _meta_simulatore.create_all(conn, tables=[stime_modello, forze_squadra, stima_corrente], checkfirst=True)
+    # Database con stime ma senza puntatore (prima della migration 005): la
+    # corrente è quella i cui valori stanno in forze_squadra.
+    if conn.execute(text("SELECT COUNT(*) FROM stima_corrente")).scalar() == 0:
+        sid = conn.execute(text("SELECT MAX(stima_id) FROM forze_squadra")).scalar()
+        if sid is not None:
+            _imposta_corrente(conn, int(sid))
 
 
-def _salva_stima(conn, record: dict, righe: list[dict], note: str | None = None) -> int:
-    """Inserisce la stima e aggiorna i valori stimati in forze_squadra.
-    Non tocca mai att_manuale, dif_manuale e centrocampo delle righe esistenti;
-    le righe nuove ereditano il centrocampo già assegnato alla squadra."""
+def _imposta_corrente(conn, stima_id: int) -> None:
+    conn.execute(text(
+        "INSERT INTO stima_corrente (id, stima_id, impostata) VALUES (1, :s, CURRENT_TIMESTAMP) "
+        "ON CONFLICT (id) DO UPDATE SET stima_id = excluded.stima_id, impostata = CURRENT_TIMESTAMP"),
+        {"s": stima_id})
+
+
+def _stima_corrente_id(conn) -> int | None:
     _ensure_forze_tables(conn)
-    stima_id = conn.execute(insert(stime_modello).values(**record, note=note)).inserted_primary_key[0]
+    v = conn.execute(text("SELECT stima_id FROM stima_corrente WHERE id = 1")).scalar()
+    return None if v is None else int(v)
+
+
+def _salva_stima(conn, record: dict, righe: list[dict], note: str | None = None,
+                 corrente: bool = True) -> int:
+    """Inserisce la stima. Con `corrente` (default) la rende la stima corrente:
+    scrive i suoi valori stimati in forze_squadra e sposta il puntatore, nella
+    stessa transazione. Con corrente=False la archivia soltanto."""
+    _ensure_forze_tables(conn)
+    stima_id = int(conn.execute(insert(stime_modello).values(**record, note=note)).inserted_primary_key[0])
+    if corrente:
+        _scrivi_forze(conn, stima_id, righe)
+        _imposta_corrente(conn, stima_id)
+    return stima_id
+
+
+def _attiva_stima(conn, stima_id: int, righe: list[dict]) -> None:
+    """Rende corrente una stima già salvata; `righe` sono le sue righe di forze
+    (persistenza.righe_forze sulla stima ricostruita dal record)."""
+    _ensure_forze_tables(conn)
+    if conn.execute(text("SELECT 1 FROM stime_modello WHERE id = :i"), {"i": stima_id}).first() is None:
+        raise ValueError(f"stima {stima_id} inesistente")
+    _scrivi_forze(conn, stima_id, righe)
+    _imposta_corrente(conn, stima_id)
+
+
+def _scrivi_forze(conn, stima_id: int, righe: list[dict]) -> None:
+    """Valori stimati in forze_squadra. Non tocca mai att_manuale, dif_manuale e
+    centrocampo delle righe esistenti; le righe nuove ereditano il centrocampo
+    già assegnato alla squadra."""
     centro = dict(conn.execute(text(
         "SELECT squadra_id, MAX(centrocampo) FROM forze_squadra GROUP BY squadra_id")).fetchall())
     parametri = [{**r, "stima_id": stima_id, "centrocampo": centro.get(r["squadra_id"], 0.0)} for r in righe]
@@ -347,15 +398,18 @@ def _salva_stima(conn, record: dict, righe: list[dict], note: str | None = None)
         "  se_forza = excluded.se_forza, se_salto_forza = excluded.se_salto_forza, "
         "  aggiornato = CURRENT_TIMESTAMP"
     ), parametri)
-    return int(stima_id)
 
 
 def _leggi_forze(conn, stagione: int | None = None) -> list[dict]:
     """Forze per squadra e stagione. att e dif sono i valori effettivi: il
-    manuale quando c'è, altrimenti lo stimato (il motore legge questi)."""
+    manuale quando c'è, altrimenti lo stimato (il motore legge questi).
+    `da_stima_corrente` è falso per le righe i cui valori stimati vengono da
+    un'altra stima (per esempio stagioni non coperte dalla stima corrente)."""
     _ensure_forze_tables(conn)
     sql = (
         "SELECT f.squadra_id, s.nome, f.stagione, f.stima_id, "
+        "  CASE WHEN f.stima_id = (SELECT stima_id FROM stima_corrente WHERE id = 1) "
+        "       THEN 1 ELSE 0 END AS da_stima_corrente, "
         "  COALESCE(f.att_manuale, f.att_stimato) AS att, COALESCE(f.dif_manuale, f.dif_stimato) AS dif, "
         "  f.att_stimato, f.dif_stimato, f.att_manuale, f.dif_manuale, "
         "  f.se_att, f.se_dif, f.se_forza, f.se_salto_forza, f.centrocampo "
@@ -364,7 +418,8 @@ def _leggi_forze(conn, stagione: int | None = None) -> list[dict]:
         + "ORDER BY f.stagione, f.squadra_id"
     )
     righe = conn.execute(text(sql), {"st": stagione}).mappings().all()
-    return [{**dict(r), "modificato": r["att_manuale"] is not None or r["dif_manuale"] is not None}
+    return [{**dict(r), "da_stima_corrente": bool(r["da_stima_corrente"]),
+             "modificato": r["att_manuale"] is not None or r["dif_manuale"] is not None}
             for r in righe]
 
 
@@ -392,18 +447,30 @@ def _imposta_centrocampo(conn, squadra_id: int, valore: float) -> int:
 
 
 def _leggi_stima(conn, stima_id: int | None = None) -> dict | None:
-    """Record completo di una stima (l'ultima se stima_id è None)."""
-    _ensure_forze_tables(conn)
+    """Record completo di una stima: quella CORRENTE se stima_id è None (non
+    l'ultima inserita: si può archiviare una stima senza attivarla)."""
     if stima_id is None:
-        r = conn.execute(text("SELECT * FROM stime_modello ORDER BY id DESC LIMIT 1")).mappings().first()
-    else:
-        r = conn.execute(text("SELECT * FROM stime_modello WHERE id = :i"), {"i": stima_id}).mappings().first()
+        stima_id = _stima_corrente_id(conn)
+        if stima_id is None:
+            return None
+    _ensure_forze_tables(conn)
+    r = conn.execute(text("SELECT * FROM stime_modello WHERE id = :i"), {"i": stima_id}).mappings().first()
     return dict(r) if r else None
 
 
-def salva_stima(record: dict, righe: list[dict], note: str | None = None) -> int:
+def salva_stima(record: dict, righe: list[dict], note: str | None = None, corrente: bool = True) -> int:
     with get_engine().begin() as conn:
-        return _salva_stima(conn, record, righe, note)
+        return _salva_stima(conn, record, righe, note, corrente)
+
+
+def attiva_stima(stima_id: int, righe: list[dict]) -> None:
+    with get_engine().begin() as conn:
+        _attiva_stima(conn, stima_id, righe)
+
+
+def stima_corrente_id() -> int | None:
+    with get_engine().begin() as conn:
+        return _stima_corrente_id(conn)
 
 
 def leggi_forze(stagione: int | None = None) -> list[dict]:

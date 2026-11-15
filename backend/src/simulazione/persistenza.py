@@ -14,6 +14,11 @@ Ogni stima salvata porta con sé:
   correla le squadre fra loro e μ_s, h sono correlati con tutto, quindi
   deviazioni standard e covarianze fra stagioni consecutive non bastano.
 
+Versioni del modello: dinamico-1 senza termine di rotazione; dinamico-2 con
+lo scalare τ (tetto_rotazione) in coda a θ e u. Un record dinamico-1 si legge
+aggiungendo τ = 0 in fondo, fisso (non libero): il fattore di Cholesky sui
+parametri liberi resta lo stesso.
+
 Le righe per squadra e stagione (tabella forze_squadra) contengono i valori
 stimati e deviazioni standard pronte per l'interfaccia, compresa quella del
 salto di forza (att + dif) rispetto alla stagione precedente.
@@ -25,10 +30,10 @@ import json
 
 import numpy as np
 
-from src.simulazione.dati import VERSIONE_PARSER
+from src.simulazione.dati import COMPETIZIONE_ROTAZIONE, FASE_ROTAZIONE, VERSIONE_PARSER
 from src.simulazione.dinamico import Layout, Penalita, StimaDinamica
 
-VERSIONE_MODELLO = "dinamico-1"
+VERSIONE_MODELLO = "dinamico-2"
 
 
 def matrice_in_bytes(a: np.ndarray) -> bytes:
@@ -68,6 +73,9 @@ def configurazione(stima: StimaDinamica) -> dict:
         "mu": {str(s): float(v) for s, v in zip(stima.stagioni, stima.mu)},
         "h_att": stima.h_att, "h_dif": stima.h_dif,
         "r_et": stima.r_et, "kappa_tie": stima.kappa_tie,
+        "rotazione": (None if stima.c_rotazione is None
+                      else {"c": stima.c_rotazione, "forma": stima.forma_rotazione, "tetto": stima.tetto_rotazione,
+                            "competizione": COMPETIZIONE_ROTAZIONE, "fase": FASE_ROTAZIONE}),
         "phi": stima.phi, "gdl_efficaci": stima.gdl_efficaci,
         "loglik": stima.loglik, "obiettivo": stima.obiettivo,
         "iterazioni": stima.iterazioni, "gradiente_max": stima.gradiente_max,
@@ -104,10 +112,17 @@ def stima_da_record(rec: dict) -> StimaDinamica:
     theta = bytes_in_matrice(rec["theta"])
     u = bytes_in_matrice(rec["u"])
     S, K = len(c["stagioni"]), len(c["squadre"])
+    L = Layout(S, K)
+    if c.get("versione_modello", "dinamico-1") == "dinamico-1":
+        # Prima del termine di rotazione: τ = 0 in coda, fisso.
+        theta, u = np.append(theta, 0.0), np.append(u, 0.0)
+    if len(theta) != L.Pn or len(u) != L.Pu:
+        raise ValueError(f"record incompatibile con il layout corrente ({c.get('versione_modello')})")
     liberi = np.zeros(len(u), dtype=bool)
     liberi[c["u_liberi"]] = True
+    rot = c.get("rotazione")
     Lc = bytes_in_triangolo(rec["chol_u"])
-    Tl = Layout(S, K).T()[:, liberi]
+    Tl = L.T()[:, liberi]
     cov = Tl @ (Lc @ Lc.T) @ Tl.T
     return StimaDinamica(
         stagioni=list(c["stagioni"]), squadre=list(c["squadre"]),
@@ -120,6 +135,9 @@ def stima_da_record(rec: dict) -> StimaDinamica:
         rotture={int(k): v for k, v in c["rotture"].items()},
         iterazioni=c["iterazioni"], gradiente_max=c["gradiente_max"], autovalore_min=c["autovalore_min"],
         u=u, n_partite=c["n_partite"], chol_liberi=Lc, liberi=liberi, dataset=c.get("dataset"),
+        tetto_rotazione=float(theta[L.scalare("tetto_rotazione")]),
+        c_rotazione=None if rot is None else rot["c"],
+        forma_rotazione="tanh" if rot is None else rot.get("forma", "tanh"),
     )
 
 

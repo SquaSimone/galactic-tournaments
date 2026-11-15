@@ -264,6 +264,19 @@ def fase_a_punti(giornata: str) -> bool:
     return "Giornata" in giornata or "Girone" in giornata
 
 
+COMPETIZIONE_ROTAZIONE = "galactic champions cup"
+FASE_ROTAZIONE = "Fase 1 - Girone"
+
+
+def rotazione_formazioni(competizione: str, giornata: str) -> bool:
+    """Prima fase a gironi della Champions Cup (gironi da 6, passano in 4).
+
+    Lì l'autore schierava formazioni rimaneggiate (spec 10.10): il favorito
+    rende meno di quanto dice la forza. La seconda fase a gironi (campo
+    neutro) e la fase a eliminazione no."""
+    return competizione == COMPETIZIONE_ROTAZIONE and giornata.startswith(FASE_ROTAZIONE)
+
+
 def contesti_supplementari(storico: Storico) -> dict[int, int | None]:
     """Per ogni partita (per `indice`), quando si giocano i supplementari.
 

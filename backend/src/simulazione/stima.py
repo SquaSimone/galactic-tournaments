@@ -47,7 +47,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.simulazione.dati import Caso, Storico
+from src.simulazione.dati import Caso, Storico, rotazione_formazioni
 
 K_ET = 16          # troncamento della somma sulle parità nei supplementari
 _LG = np.array([math.lgamma(k + 1) for k in range(64)])
@@ -72,6 +72,7 @@ class DatiStima:
     cf: np.ndarray
     cet: np.ndarray           # (n, C) bool: supplementari giocati
     cmask: np.ndarray         # (n, C) bool: candidato valido
+    rotazione: np.ndarray     # (n,) 1.0 nella prima fase a gironi della Champions (spec 10.10)
 
     @property
     def n(self) -> int:
@@ -104,6 +105,7 @@ def prepara(storico: Storico) -> DatiStima:
         tras=np.array([ti[p.trasferta] for p in P]),
         home=np.array([0.0 if p.neutro else 1.0 for p in P]),
         cx=cx, cy=cy, ce=ce, cf=cf, cet=cet, cmask=cmask,
+        rotazione=np.array([1.0 if rotazione_formazioni(p.competizione, p.giornata) else 0.0 for p in P]),
     )
 
 

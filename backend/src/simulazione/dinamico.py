@@ -25,7 +25,21 @@ le stime puntuali non dipendono da φ. φ entra nella covarianza di Laplace:
 cov = φ · (−∇²obiettivo)⁻¹. Se la scala venisse scelta per verosimiglianza
 marginale, φ tornerebbe a contare anche per le stime puntuali.
 
-Implementazione. Ogni partita dipende da al più 10 parametri naturali; gradiente
+Rotazione delle formazioni (spec 10.10). Nella prima fase a gironi della
+Champions Cup il vantaggio del favorito è attenuato da un termine dispari,
+liscio e saturante nel divario di forza Δ = forza_casa − forza_trasferta
+(forza = att + dif, senza campo):
+
+    log λc −= o,   log λt += o,   o = ½ τ g(Δ / c),
+
+con τ (tetto) stimato, c fissato (C_ROTAZIONE) e g dispari, liscia, con
+massimo 1 (`forma_rotazione`): "tanh" (saturante) o "campana"
+(x sech² x normalizzata, torna a 0 sui divari grandi). Il totale
+log λc + log λt non cambia; la differenza dei log λ è ridotta al più di τ. Il termine non è
+lineare nei parametri: gradiente e hessiana usano il suo Jacobiano esatto e il
+termine di secondo ordine (g_t − g_c)·∇²o.
+
+Implementazione. Ogni partita dipende da al più 11 parametri naturali; gradiente
 ed hessiana si accumulano per indice nei parametri naturali e poi si
 proiettano sul sottospazio a somma zero (θ = T u). Le derivate per partita
 rispetto ai 5 scalari locali sono quelle del passo 1a.
@@ -39,7 +53,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.simulazione.dati import Storico
+from src.simulazione.dati import Storico, rotazione_formazioni
 from src.simulazione.stima import (
     N_LOCALI,
     DatiStima,
@@ -50,7 +64,28 @@ from src.simulazione.stima import (
     prepara,
 )
 
-SCALARI = ("h_att", "h_dif", "rho", "log_r", "log_kappa")
+SCALARI = ("h_att", "h_dif", "rho", "log_r", "log_kappa", "tetto_rotazione")
+"""tetto_rotazione è in coda: le stime salvate prima del termine (dinamico-1)
+si leggono aggiungendo uno zero in fondo a θ e u (persistenza.py)."""
+SEGNO_DIVARIO = np.array([1.0, -1.0, 1.0, -1.0])
+_MAX_CAMPANA = 0.4486295  # max di x sech² x (in x ≈ 0,7717)
+
+
+def forma_rotazione(d, c: float, forma: str):
+    """g(Δ/c) e derivate prime e seconde rispetto a Δ. g è dispari, liscia e
+    limitata da 1: con forze manuali fuori dall'intervallo osservato il
+    termine resta limitato (niente polinomi)."""
+    x = np.asarray(d, dtype=float) / c
+    t = np.tanh(x)
+    s2 = 1.0 - t ** 2
+    if forma == "tanh":
+        return t, s2 / c, -2.0 * s2 * t / c ** 2
+    if forma == "campana":
+        A = _MAX_CAMPANA
+        return (x * s2 / A, s2 * (1.0 - 2.0 * x * t) / (A * c),
+                s2 * (-4.0 * t + 4.0 * x * t ** 2 - 2.0 * x * s2) / (A * c ** 2))
+    raise ValueError(f"forma di rotazione sconosciuta: {forma!r}")
+"""Δ = att_i − att_j + dif_i − dif_j sulle colonne 1-4 di ModelloDinamico.idx."""
 
 
 # ── Penalità sugli incrementi ────────────────────────────────────────────────
@@ -99,8 +134,8 @@ class Penalita:
 
 @dataclass
 class Layout:
-    """θ naturale: [μ (S), att (S×K), dif (S×K), h_att, h_dif, ρ, log r, log κ].
-    u libero:     [μ (S), α (S×(K−1)), β (S×(K−1)), stessi 5 scalari]."""
+    """θ naturale: [μ (S), att (S×K), dif (S×K), h_att, h_dif, ρ, log r, log κ, τ].
+    u libero:     [μ (S), α (S×(K−1)), β (S×(K−1)), stessi 6 scalari]."""
     S: int
     K: int
     Q: np.ndarray = field(init=False)
@@ -157,8 +192,13 @@ class Layout:
 # ── Modello ──────────────────────────────────────────────────────────────────
 
 class ModelloDinamico:
-    def __init__(self, D: DatiStima, penalita: Penalita, rotture: dict[int, float] | None = None):
+    def __init__(self, D: DatiStima, penalita: Penalita, rotture: dict[int, float] | None = None,
+                 c_rotazione: float | None = None, forma_rotazione: str = "tanh"):
+        """`c_rotazione`: scala c del termine di rotazione; None lo esclude
+        (τ resta fisso a 0)."""
         self.D = D
+        self.c_rot = c_rotazione
+        self.forma_rot = forma_rotazione
         self.pen = penalita
         self.L = Layout(len(D.stagioni), len(D.squadre))
         self.Tm = self.L.T()
@@ -173,7 +213,7 @@ class ModelloDinamico:
             s, L.att(s, i), L.att(s, j), L.dif(s, i), L.dif(s, j),
             np.full_like(s, L.scalare("h_att")), np.full_like(s, L.scalare("h_dif")),
             np.full_like(s, L.scalare("rho")), np.full_like(s, L.scalare("log_r")),
-            np.full_like(s, L.scalare("log_kappa")),
+            np.full_like(s, L.scalare("log_kappa")), np.full_like(s, L.scalare("tetto_rotazione")),
         ], axis=1)
         n = D.n
         C = np.zeros((n, N_LOCALI, self.idx.shape[1]))
@@ -181,9 +221,30 @@ class ModelloDinamico:
         C[:, 1, 0] = 1; C[:, 1, 2] = 1; C[:, 1, 3] = -1; C[:, 1, 6] = -D.home
         C[:, 2, 7] = 1; C[:, 3, 8] = 1; C[:, 4, 9] = 1
         self.C = C
+        """Parte lineare di ∂z/∂θ (senza il termine di rotazione)."""
+
+    def _rotazione(self, theta: np.ndarray):
+        """o e le sue derivate rispetto a Δ e τ per ogni partita (None se escluso)."""
+        if self.c_rot is None:
+            return None
+        c = self.c_rot
+        m = self.D.rotazione
+        d = theta[self.idx[:, 1:5]] @ SEGNO_DIVARIO
+        tau = theta[self.L.scalare("tetto_rotazione")]
+        g, g1, g2 = forma_rotazione(d, c, self.forma_rot)
+        return (0.5 * tau * m * g,             # o
+                0.5 * tau * m * g1,            # ∂o/∂Δ
+                0.5 * m * g,                   # ∂o/∂τ
+                0.5 * tau * m * g2,            # ∂²o/∂Δ²
+                0.5 * m * g1)                  # ∂²o/∂Δ∂τ
 
     def locali(self, theta: np.ndarray) -> np.ndarray:
-        return np.einsum("nam,nm->na", self.C, theta[self.idx])
+        z = np.einsum("nam,nm->na", self.C, theta[self.idx])
+        r = self._rotazione(theta)
+        if r is not None:
+            z[:, 0] -= r[0]
+            z[:, 1] += r[0]
+        return z
 
     def obiettivo(self, u: np.ndarray) -> float:
         theta = self.Tm @ u
@@ -195,9 +256,24 @@ class ModelloDinamico:
         theta = self.Tm @ u
         f0, g, H = derivate_locali(self.locali(theta), self.D)
         Pn = self.L.Pn
+        J = self.C
+        r = self._rotazione(theta)
+        if r is not None:
+            _, o_d, o_t, o_dd, o_dt = r
+            J = self.C.copy()
+            J[:, 0, 1:5] -= o_d[:, None] * SEGNO_DIVARIO
+            J[:, 1, 1:5] += o_d[:, None] * SEGNO_DIVARIO
+            J[:, 0, 10] -= o_t
+            J[:, 1, 10] += o_t
         gn = np.zeros(Pn)
-        np.add.at(gn, self.idx, np.einsum("na,nam->nm", g, self.C))
-        Hl = np.einsum("nam,nab,nbk->nmk", self.C, H, self.C)
+        np.add.at(gn, self.idx, np.einsum("na,nam->nm", g, J))
+        Hl = np.einsum("nam,nab,nbk->nmk", J, H, J)
+        if r is not None:
+            # Secondo ordine: z_c = lineare − o, z_t = lineare + o.
+            w = g[:, 1] - g[:, 0]
+            Hl[:, 1:5, 1:5] += (w * o_dd)[:, None, None] * np.outer(SEGNO_DIVARIO, SEGNO_DIVARIO)
+            Hl[:, 1:5, 10] += (w * o_dt)[:, None] * SEGNO_DIVARIO
+            Hl[:, 10, 1:5] += (w * o_dt)[:, None] * SEGNO_DIVARIO
         Hn = np.zeros((Pn, Pn))
         np.add.at(Hn, (self.idx[:, :, None], self.idx[:, None, :]), Hl)
         psi, d1, d2 = self.pen.valori(self.G @ theta, self.mult)
@@ -255,6 +331,11 @@ class StimaDinamica:
     """Maschera dei parametri liberi in u (ρ è fisso)."""
     dataset: dict | None = None
     """Impronta del dataset da cui viene la stima (dati.impronta_righe)."""
+    tetto_rotazione: float = 0.0
+    """τ del termine di rotazione (spec 10.10); 0 se il termine è escluso."""
+    c_rotazione: float | None = None
+    """Scala c del termine di rotazione (fissata); None se escluso."""
+    forma_rotazione: str = "tanh"
 
     def estrai(self, rng: np.random.Generator, n: int) -> np.ndarray:
         """n estrazioni congiunte dei parametri naturali dall'approssimazione
@@ -306,12 +387,48 @@ class StimaDinamica:
         determinata dai dati; la ripartizione fra s e m non lo è."""
         return {k: self.penalita.s * m for k, m in self.rotture.items()}
 
-    def lambdas(self, casa_id: int, trasferta_id: int, stagione: int, neutro: bool) -> tuple[float, float]:
+    def _offset_rotazione(self, s: int, i: int, j: int, rotazione: bool) -> tuple[float, float, float]:
+        """(o, ∂o/∂Δ, ∂o/∂τ) per la partita; zeri se il termine non si applica."""
+        if not rotazione or self.c_rotazione is None:
+            return 0.0, 0.0, 0.0
+        d = (self.att[s, i] + self.dif[s, i]) - (self.att[s, j] + self.dif[s, j])
+        g, g1, _ = (float(v) for v in forma_rotazione(d, self.c_rotazione, self.forma_rotazione))
+        return 0.5 * self.tetto_rotazione * g, 0.5 * self.tetto_rotazione * g1, 0.5 * g
+
+    def lambdas(self, casa_id: int, trasferta_id: int, stagione: int, neutro: bool,
+                rotazione: bool = False) -> tuple[float, float]:
+        """Medie al 90'. `rotazione`: la partita è nella prima fase a gironi
+        della Champions (dati.rotazione_formazioni); per una partita dello
+        storico conviene `medie_partita`, che lo ricava da sola."""
         s = self.stagioni.index(stagione)
         i, j = self.squadre.index(casa_id), self.squadre.index(trasferta_id)
         h = 0.0 if neutro else 1.0
-        return (math.exp(self.mu[s] + self.att[s, i] - self.dif[s, j] + self.h_att * h),
-                math.exp(self.mu[s] + self.att[s, j] - self.dif[s, i] - self.h_dif * h))
+        o = self._offset_rotazione(s, i, j, rotazione)[0]
+        return (math.exp(self.mu[s] + self.att[s, i] - self.dif[s, j] + self.h_att * h - o),
+                math.exp(self.mu[s] + self.att[s, j] - self.dif[s, i] - self.h_dif * h + o))
+
+    def medie_partita(self, p, stagione: int | None = None):
+        """(λc, λt, ∂log λc/∂θ, ∂log λt/∂θ) per una Partita, con le forze di
+        `stagione` (default: la sua; per prevedere una stagione futura si passa
+        l'ultima stimata). I gradienti sono sui parametri naturali e includono τ."""
+        st = p.stagione if stagione is None else stagione
+        rot = rotazione_formazioni(p.competizione, p.giornata)
+        lc, lt = self.lambdas(p.casa, p.trasferta, st, p.neutro, rot)
+        casa = 0.0 if p.neutro else 1.0
+        gc = self.riga_eta(st, p.casa, p.trasferta, casa, +1)
+        gt = self.riga_eta(st, p.trasferta, p.casa, casa, -1)
+        L = self.layout
+        s = self.stagioni.index(st)
+        i, j = self.squadre.index(p.casa), self.squadre.index(p.trasferta)
+        _, o_d, o_t = self._offset_rotazione(s, i, j, rot)
+        if o_d or o_t:
+            v = np.zeros(L.Pn)
+            v[[L.att(s, i), L.dif(s, i)]] = 1.0
+            v[[L.att(s, j), L.dif(s, j)]] = -1.0
+            v *= o_d
+            v[L.scalare("tetto_rotazione")] = o_t
+            gc, gt = gc - v, gt + v
+        return lc, lt, gc, gt
 
     def riga_eta(self, stagione: int, attacca: int, difende: int, casa: float, segno_h: float) -> np.ndarray:
         """Gradiente di η = μ_s + att_attacca − dif_difende ± h·casa nei parametri naturali."""
@@ -336,6 +453,8 @@ class StimaDinamica:
                 for k, s in enumerate(self.stagioni) for i, t in enumerate(self.squadre)
             ],
             "h_att": self.h_att, "h_dif": self.h_dif, "r_et": self.r_et, "kappa_tie": self.kappa_tie,
+            "rotazione": None if self.c_rotazione is None else {
+                "c": self.c_rotazione, "forma": self.forma_rotazione, "tetto": self.tetto_rotazione},
             "phi": self.phi, "gdl_efficaci": self.gdl_efficaci,
             "obiettivo": self.obiettivo, "loglik": self.loglik,
             "iterazioni": self.iterazioni, "gradiente_max": self.gradiente_max,
@@ -379,6 +498,7 @@ def _newton(mod: ModelloDinamico, u: np.ndarray, liberi: np.ndarray, max_iter: i
 
 
 def stima_dinamica(storico: Storico, penalita: Penalita, *, rotture: dict[int, float] | None = None,
+                   c_rotazione: float | None = None, forma_rotazione: str = "tanh",
                    u0: np.ndarray | None = None, max_iter: int = 200, tol: float = 1e-9) -> StimaDinamica:
     """Massimo dell'obiettivo penalizzato. ρ fisso a 0 (spec 10.1).
 
@@ -386,16 +506,22 @@ def stima_dinamica(storico: Storico, penalita: Penalita, *, rotture: dict[int, f
     tutte le squadre nel passaggio (stagione − 1) → stagione. Le stagioni non
     presenti nei dati sono ignorate.
 
+    `c_rotazione`: include il termine di rotazione (spec 10.10) con scala c
+    fissata e tetto τ stimato; None lo esclude (τ = 0, non libero).
+
     Per le innovazioni t l'obiettivo non è concavo: passare come u0 la
     soluzione gaussiana (`StimaDinamica.u`) e confrontare gli obiettivi.
     """
     D = prepara(storico)
-    mod = ModelloDinamico(D, penalita, rotture)
+    mod = ModelloDinamico(D, penalita, rotture, c_rotazione, forma_rotazione)
     L = mod.L
     liberi = np.ones(L.Pu, dtype=bool)
     liberi[L.scalare_u("rho")] = False
     u = mod.iniziale() if u0 is None else u0.copy()
     u[L.scalare_u("rho")] = 0.0
+    if c_rotazione is None or not D.rotazione.any():
+        liberi[L.scalare_u("tetto_rotazione")] = False
+        u[L.scalare_u("tetto_rotazione")] = 0.0
     u, it = _newton(mod, u, liberi, max_iter, tol)
 
     f, ll, g, H, H_ll = mod.derivate(u)
@@ -424,6 +550,9 @@ def stima_dinamica(storico: Storico, penalita: Penalita, *, rotture: dict[int, f
         rotture={k: v for k, v in mod.rotture.items() if k in D.stagioni[1:]},
         iterazioni=it, gradiente_max=float(np.abs(g[liberi]).max()), autovalore_min=float(w.min()), u=u,
         n_partite=D.n, chol_liberi=chol, liberi=liberi, dataset=storico.impronta,
+        tetto_rotazione=sc["tetto_rotazione"],
+        c_rotazione=c_rotazione if liberi[L.scalare_u("tetto_rotazione")] else None,
+        forma_rotazione=forma_rotazione,
     )
 
 
@@ -443,3 +572,13 @@ def stima_dinamica(storico: Storico, penalita: Penalita, *, rotture: dict[int, f
 # La t (ν = 4) è solo controllo di robustezza: il punteggio non discrimina le code.
 PENALITA_SCELTA = Penalita("gauss", 0.03)
 ROTTURE_FORMATO = {5: 3.0}
+
+# Rotazione delle formazioni nella prima fase a gironi della Champions (spec
+# 10.10). Forma a campana: l'effetto è nullo fra squadre quasi pari e torna a
+# zero sui divari grandi (la tanh sovracorreggeva lì). c fissato per
+# ispezione: la verosimiglianza è quasi piatta per c fra 0,5 e 0,8 (+71 … +78)
+# e c = 0,6 dà i residui più equilibrati per quintile e per rango, quindi c
+# non è stimabile e non è tarato a mano; l'errore standard di τ è condizionato
+# a c.
+C_ROTAZIONE = 0.6
+FORMA_ROTAZIONE = "campana"

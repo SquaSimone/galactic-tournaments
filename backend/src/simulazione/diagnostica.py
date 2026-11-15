@@ -19,6 +19,21 @@ import numpy as np
 from src.simulazione.dati import Storico
 
 
+def medie_e_gradienti(stima, p, stagione: int | None = None):
+    """(λc, λt, ∂log λc/∂θ, ∂log λt/∂θ) per la partita `p`.
+
+    Per StimaDinamica usa `medie_partita`, che sa in quale competizione e fase
+    si gioca (termine di rotazione, spec 10.10). Per la stima statica, che non
+    ha termini legati alla competizione, ricade su lambdas e riga_eta."""
+    if hasattr(stima, "medie_partita"):
+        return stima.medie_partita(p, stagione)
+    st = p.stagione if stagione is None else stagione
+    casa = 0.0 if p.neutro else 1.0
+    lc, lt = stima.lambdas(p.casa, p.trasferta, st, p.neutro)
+    return (lc, lt, stima.riga_eta(st, p.casa, p.trasferta, casa, +1),
+            stima.riga_eta(st, p.trasferta, p.casa, casa, -1))
+
+
 @dataclass(frozen=True)
 class EsitoEra:
     stagioni: tuple[int, int]
@@ -36,7 +51,7 @@ class EsitoEra:
 
 def verifica_era(stima, storico: Storico, squadra_id: int,
                  ere: list[tuple[int, int]]) -> list[EsitoEra]:
-    """`stima`: Stima (statica) o StimaDinamica; servono lambdas, riga_eta, cov, phi."""
+    """`stima`: Stima (statica) o StimaDinamica (vedi `medie_e_gradienti`); servono anche cov e phi."""
     risultati = []
     for (s0, s1) in ere:
         O = E = var_gol = 0.0
@@ -47,10 +62,7 @@ def verifica_era(stima, storico: Storico, squadra_id: int,
                 continue
             n += 1
             x, y = p.risultato.candidati_90()[0]
-            lc, lt = stima.lambdas(p.casa, p.trasferta, p.stagione, p.neutro)
-            casa = 0.0 if p.neutro else 1.0
-            gc = stima.riga_eta(p.stagione, p.casa, p.trasferta, casa, +1)
-            gt = stima.riga_eta(p.stagione, p.trasferta, p.casa, casa, -1)
+            lc, lt, gc, gt = medie_e_gradienti(stima, p)
             segno = 1.0 if p.casa == squadra_id else -1.0
             O += segno * (x - y)
             E += segno * (lc - lt)
@@ -69,7 +81,7 @@ def residui_per_campo(stima, storico: Storico) -> dict[str, tuple[int, float, fl
         x, y = p.risultato.candidati_90()[0] if p.risultato.novanta_osservato else (None, None)
         if x is None:
             continue
-        lc, lt = stima.lambdas(p.casa, p.trasferta, p.stagione, p.neutro)
+        lc, lt, _, _ = medie_e_gradienti(stima, p)
         a = acc["neutro" if p.neutro else "casa"]
         a[0] += 1
         a[1] += x - lc
@@ -120,10 +132,8 @@ def z_divisioni(stima, storico: Storico) -> tuple[list[int], list[int], np.ndarr
     G = np.zeros((K, S, P))
     for p in storico.partite:
         x, y = p.risultato.candidati_90()[0]
-        lc, lt = stima.lambdas(p.casa, p.trasferta, p.stagione, p.neutro)
-        casa = 0.0 if p.neutro else 1.0
-        g = (lc * stima.riga_eta(p.stagione, p.casa, p.trasferta, casa, +1)
-             - lt * stima.riga_eta(p.stagione, p.trasferta, p.casa, casa, -1))
+        lc, lt, gc, gt = medie_e_gradienti(stima, p)
+        g = lc * gc - lt * gt
         s = si[p.stagione]
         for squadra, segno in ((p.casa, 1.0), (p.trasferta, -1.0)):
             k = ti[squadra]

@@ -322,6 +322,16 @@ per **tutte** le squadre nel passaggio S4 → S5 (scala effettiva ≈ 0,09).
 - Stima e salvataggio: `python -m src.simulazione.salva_stima` (partite dal
   DB; `--json` da un export, `--prova` senza salvare).
 
+**Stima corrente.** La tabella `stima_corrente` (una riga, migration 005)
+punta alla stima che motore e pagine leggono; `leggi_stima()` senza id
+restituisce quella, non l'ultima inserita. Salvare una stima la rende
+corrente e riscrive i valori stimati in `forze_squadra` nella stessa
+transazione, quindi `forze_squadra.stima_id` dichiara riga per riga da quale
+stima vengono i valori (`da_stima_corrente` segnala le righe di stagioni non
+coperte dalla corrente). Si può archiviare senza attivare (`--non-corrente`)
+e riattivare una stima salvata (`--attiva ID`). Le stime salvate in
+dinamico-1 (senza termine di rotazione) restano leggibili con τ = 0.
+
 ### 10.8 Campione congelato e dati di produzione
 
 `sample-data/sample-all-seasons.json` è una **fixture congelata**: è lo storico
@@ -339,3 +349,206 @@ quali dati vengono. Il campione non va riallineato a ogni cambiamento del DB.
 I dati esatti della prima stima salvata (stima 1) sono versionati in
 `snapshots/snapshot-2026-11-14.json`, con impronta verificata da un test. Gli
 snapshot si committano solo per i passaggi che vale la pena poter ricostruire.
+
+### 10.9 Test di gerarchia (passo 6): contro la classifica reale
+
+La sezione 8 chiede che, su mille stagioni simulate, Xenox e Real Galactic
+restino in testa e Twister, Titanium e Kobalts in fondo. Il riferimento è la
+**classifica reale**, non l'ordine implicito delle forze stimate.
+
+- Metrica: punti per partita su tutte le competizioni, 3/1/0 sul punteggio
+  scritto (dopo i supplementari), rigori contati come pareggio: la stessa
+  convenzione della tabella di Pullsar, calcolata allo stesso modo sulle
+  stagioni simulate e su quelle reali.
+- Il backtest (stima su S1–10, simulazione di S11–12) si confronta con le
+  classifiche reali di S11–12, non con quella su tutte le stagioni.
+- Discrepanze fra la classifica reale e l'ordine delle forze sono attese per le
+  squadre con calendari diversi, perché il modello corregge per gli avversari.
+  Esempio: in S12 il modello mette Real Galactic seconda per forza, mentre per
+  punti per partita su S9–12 era terza dietro Shadow. Non è un fallimento del
+  modello; il test deve misurare la classifica simulata contro quella reale.
+- **Calibrazione delle squadre per era: distribuzione nulla vera.** Il
+  criterio del passo 1b sul rapporto fra il |z| massimo di Pullsar e quello
+  della squadra successiva era descrittivo (10.10). Al passo 6, dove diventa
+  portante per il backtest, va reso misurato con un bootstrap parametrico:
+  simulare dal modello stimato (estrazioni congiunte dei parametri e gol),
+  ristimare, ricalcolare gli z per era delle 36 squadre su tutte le divisioni
+  e ottenere la distribuzione nulla del massimo e del rapporto massimo /
+  secondo. A 5–6 s per stima, un paio di centinaia di replicazioni costano
+  circa venti minuti.
+
+### 10.10 Rotazione delle formazioni nella prima fase a gironi della Champions
+
+**Meccanismo (dall'autore).** Nella prima fase a gironi della Champions Cup
+(gironi da 6, passano in 4) Simone schierava formazioni rimaneggiate; nelle
+fasi che contano, la migliore. Nella fase 1 il favorito rende quindi meno di
+quanto dice la sua forza. Non è un effetto da "partite senza posta in gioco":
+la struttura a fasce (1–8 agli ottavi, 9–16 playoff con il ritorno in casa,
+17–24 playoff, 25–28 secondo turno di Galactic Cup l'anno dopo) rende quasi
+ogni partita decisiva. Le prime forze sono esentate in pratica: la seconda
+squadra di una big resta superiore alla prima squadra di una media.
+
+**Come è giustificato** (stessa impalcatura della rottura in S5, 10.6): il
+meccanismo esterno sceglie (la rotazione delle formazioni, raccontata
+dall'autore); l'adattamento in campione a gradi di libertà controllati e la
+pulizia dei residui sostengono; il punteggio fuori campione non obietta ma non
+conferma.
+
+**Dati.** Differenza reti del favorito (per forza) osservata meno attesa, per
+quintile del divario |Δ|, modello senza termine:
+
+| | q1 | q2 | q3 | q4 | q5 |
+|---|---|---|---|---|---|
+| Fase 1 gironi (2160 partite) | −0,07 | −0,43 (z −5,3) | −0,45 (−6,0) | −0,47 (−7,0) | −0,02 |
+| Fase 2 gironi (432, campo neutro) | +0,22 | +0,20 | −0,11 | +0,08 | +0,76 (+4,2) |
+
+L'effetto è solo nella fase 1; nella fase 2 il favorito stravince. Esposizione
+alla fase 1: 30–42% delle partite per squadra, correlata negativamente con la
+forza (−0,59). Non è fattore campo (il favorito rende meno sia in casa sia in
+trasferta) né totale dei gol (invariato).
+
+**Termine.** Sulle sole partite della fase 1, Δ = forza_casa − forza_trasf:
+
+    log λc −= o,   log λt += o,   o = ½ τ g(Δ/c),   g(x) = x sech²(x) / 0,4486
+
+g è dispari, liscia, con massimo 1 (τ è la riduzione massima della differenza
+dei log λ) e **torna a zero sui divari grandi**. Il totale log λc + log λt non
+cambia. Forme scartate: lineare (proporzionale, +9: colpisce di più i divari
+grandi, dove l'effetto non c'è); saturante c·tanh (+59 con c = 0,15) che
+sovracorregge sui divari grandi (fase 1 quintile 5 +0,22, z +3,6) e peggiora
+il test di Pullsar (z S1–4 −2,08).
+
+- c = 0,6 **fissato per ispezione**: la verosimiglianza è quasi piatta per c
+  fra 0,5 e 0,8 (+71 … +78); c = 0,6 dà i residui più equilibrati. L'errore
+  standard di τ è condizionato a c.
+- Stima (snapshot 2026-11-14): τ = 0,380 (se 0,032); Δℓ/φ = +76,6 con gradi di
+  libertà effettivi 164,7 → 166,8; forze più ampie del 9%; φ 0,721.
+- Fuori campione (DSS una stagione avanti, S5–S12, s = 0,03, m = 3): −26,3,
+  t appaiato −0,96, migliore in 5 stagioni su 8. **Non conferma**: il
+  punteggio non obietta, ma il termine non è validato fuori campione. La scala
+  della penalità non cambia: con il termine s = 0,03 e m = 3 restano i
+  migliori (griglia s 0,03–0,05, m 3–4; 10.11).
+- Residui della fase 1 per rango del favorito e dello sfavorito: tutte le
+  celle con |z| < 2 (senza termine fino a −6,7). Resta +0,24 (z 1,9) per le
+  prime 4 contro le ultime 12.
+- Gerarchia S12 invariata (prime 9 identiche, 10ª–11ª scambiate fra squadre
+  pari; in fondo Kobalts, Twister, Titanium). Salto di Pullsar S4→S5 +0,339
+  (z 4,4).
+- **Test di Pullsar.** Ere: z −1,90 (S1–4) e +1,18 (S5–12), entro 2.
+  Calibrazione sulle 36 squadre: Pullsar 1,90 contro 1,42 della successiva
+  (×1,34), oltre il criterio ×1,3 del passo 1b (era ×1,14). Causa: nella fase
+  1 di S1–4 Pullsar era uno sfavorito debole e non ha beneficiato delle
+  rotazioni avversarie quanto prevede il termine; resta il caso delle prime 4
+  contro le ultime, la coda del limite noto 10.12. **Decisione: accettato.**
+  Il criterio ×1,3 era una soglia descrittiva (fissata guardando 1,14) su una
+  quantità rumorosa, il rapporto fra massimo e secondo massimo di 36
+  statistiche correlate, che non può discriminare a 0,04. Ciò che è misurato
+  regge: |z| di Pullsar 1,90, nessuna squadra oltre 2. Il test ora controlla
+  questo, più che senza rottura Pullsar resti un valore anomalo netto.
+  Attenzione: per questi z il riferimento N(0, 1) non vale (residui in
+  campione, statistiche correlate fra divisioni ed ere), quindi non si può
+  dire nemmeno "sotto il massimo atteso"; la distribuzione nulla vera è un
+  compito del passo 6 (10.9).
+- Esposto come cursore "sorprese in Champions" (10.13), neutro τ = 0.
+
+### 10.11 Regole di metodo
+
+- **La scala della penalità fa da spugna.** Nel modello dinamico la scala
+  della penalità sugli incrementi (s, e s·m nelle rotture) e la scala delle
+  forze sono confuse per costruzione: un termine che restringe le forze di un
+  fattore k equivale, per la penalità, ad allentare s di k. Qualunque
+  parametro nuovo che tocchi la scala effettiva delle forze va valutato
+  **insieme** a s (e m), fuori campione. È successo due volte: la correzione
+  per φ del passo 1b viene assorbita dal σ scelto fuori campione, e
+  l'amplificazione saturante del divario (10.12) guadagnava in campione quasi
+  quanto un semplice allentamento di s (+150 contro +152).
+- **Gradi di libertà effettivi accanto a ogni miglioramento in campione.**
+  Sempre. È ciò che distingue un termine credibile (rotazione: 164,7 → 166,8)
+  da uno che compra flessibilità rescalando (amplificazione: 164 → 223–262).
+  Senza quel numero i due casi sembrano identici.
+- **Termini non lineari nelle forze: limitati, mai polinomiali.** L'editor
+  manuale permette forze fuori dall'intervallo osservato; un termine cubico
+  esploderebbe proprio lì. Ogni termine che dipende dalle forze in modo non
+  lineare deve restare limitato (tanh, campana).
+- **Un parametro senza informazione si fissa per ispezione e si dichiara.**
+  Esempio: c del termine di rotazione. Gli errori standard degli altri
+  parametri sono allora condizionati a quel valore e sottostimano un po'
+  l'incertezza vera.
+
+### 10.12 Limiti noti del modello della media
+
+- **Partite squilibrate (residuo comune a tutte le competizioni).** Dopo il
+  termine di rotazione resta un residuo sulla differenza reti del favorito per
+  quintile del divario di forza: un po' sotto il previsto sui divari
+  intermedi, sopra sui divari grandi (fuori dalla fase 1, con il termine di
+  10.10: quintili 3 e 4 −0,17, z −3,4 e −3,3; quintile 5 +0,26, z +4,2). Non
+  è concentrato nell'eliminazione diretta. Un tentativo con amplificazione saturante, Δ(1 + a tanh²(Δ/d)), è
+  fallito: il profilo non ha massimo interno (a cresce mentre le forze si
+  restringono) e il guadagno è in gran parte la penalità che si allenta
+  (10.11). Nella versione che conserva la scala il guadagno vero è circa +11.
+  Per riprenderlo:
+  - ripartire dalla decomposizione per **forza assoluta del favorito** su
+    tutte le competizioni, non da un'altra forma nel divario: l'ipotesi è che
+    le prime vincessero largo con regolarità e le medie no, lo stesso schema
+    che esentava le prime 4 dalla rotazione;
+  - guardarla insieme alla seconda metà del ragionamento dell'autore: nelle
+    partite che contano si schiera il meglio (seconda fase dei gironi di
+    Champions +0,49, z 2,7, eliminazione diretta +0,25, z 2,0 nel quintile
+    alto);
+  - un'eventuale amplificazione va parametrizzata in modo neutro rispetto
+    alla scala (per esempio normalizzando la dispersione delle forze in una
+    stagione di riferimento), altrimenti si confonde con s.
+  Nota: che il residuo non sia monotono nel divario non esclude da solo una
+  trasformazione monotona di Δ: lo scarto fra una funzione convessa e la retta
+  è negativo ai divari medi e positivo ai grandi.
+- **Fattore campo in Kings League** più forte del resto (+0,12 gol per
+  partita, z 2,8), su una decina di confronti: lasciato fuori.
+- **Primo decile della dispersione** (passo 3): con un vettore unico di pesi la
+  dispersione implicata a λ basso è 0,88 contro 0,78 osservata. Limite
+  strutturale di un tilt indipendente da λ (a λ basso la massa sta su 0–2 e la
+  libertà è assorbita da λ*); non si insegue con pesi dipendenti da λ.
+
+### 10.13 Firma d'autore, cursori e preferenze
+
+Alcune regolarità dello storico non sono proprietà della lega ma abitudini di
+chi scriveva i risultati: la sottodispersione (pochi 0 e poche goleade), la
+preferenza per lo scarto di 2 (2-0, 3-1 invece di 1-0, 3-2), le sorprese nella
+prima fase dei gironi di Champions. Schema comune: **si stimano** (altrimenti
+sporcano le forze), **si congelano**, e si espongono come cursori con un
+valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
+
+- Spegnere un cursore non riporta al modello precedente: le forze sono stimate
+  con il termine. Esempio: "sorprese in Champions" a 0 dà le forze nuove senza
+  attenuazione, cioè gironi più prevedibili di qualunque stagione giocata.
+- La direzione delle preferenze espresse dall'autore è coerente in quattro
+  occasioni (più goleade; meno 3-1 e 2-0, già corretti a mano nelle stagioni
+  recenti; sorprese in Champions; partite squilibrate meno scontate): **meno
+  determinismo e meno stile del suo storico**. Quando un parametro può essere
+  esposto o fissato, il default è esporlo.
+
+### 10.14 Passo 3: bersaglio e criterio di arresto
+
+- **Bersaglio della fedeltà.** Lo stile di scrittura è cambiato di proposito:
+  dalla S10 più 1-0 (osservati/attesi da 0,5–0,7 a 0,84–0,97), meno scarti di
+  2 (da 1,43 a 1,16), dispersione da 0,59 (S1) a 0,79 (S12). La fedeltà piena
+  dei cursori si stima con **pesi sulle stagioni esponenzialmente
+  decrescenti** verso il passato; le stagioni di validazione sono quelle
+  recenti. La scelta di K (fatta su 6 coppie di stagioni lungo tutto lo
+  storico) va rifatta così, e i pesi ristimati.
+- **Criterio di arresto, fissato prima di stimare.** Per i 15 punteggi più
+  comuni e per la distribuzione dello scarto, la frequenza prevista fuori
+  campione deve stare entro il più largo fra ±10%, ±2 partite a stagione e
+  √Σp(1−p)/√n, con la somma sul calendario e n il numero di stagioni di
+  validazione. La deviazione standard fra le stagioni **non** è il pavimento
+  giusto: contiene la deriva di stile (1-0: 15,6 partite contro 6,9 della sola
+  variabilità casuale).
+- **Cursori della distribuzione.** Due, separati: pesi sui conteggi e pesi
+  sullo scarto, ciascuno moltiplicato per t ∈ [0, 1] (0 = Poisson, 1 = stima;
+  le medie restano esatte in ogni posizione). Accanto, la tabella delle
+  frequenze per stagione (vittorie casa/pareggi/trasferta, 0-0, 1-0, 2-0, 3-1,
+  3-2, scarti 1, 2 e ≥ 5, squadra con ≥ 7 gol) in tre colonne: posizione dei
+  cursori e Poisson sul calendario da simulare con le forze correnti, storico
+  sulle stagioni recenti. Calcolata analiticamente, non per simulazione. Nello
+  stesso pannello gli indicatori del centrocampo (10.4).
+- **Supplementari.** κ_tie e r si stimano a fedeltà piena e restano fissi;
+  spostando i cursori cambia un po' la frequenza dei rigori.

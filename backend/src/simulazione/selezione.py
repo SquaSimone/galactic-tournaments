@@ -73,10 +73,7 @@ def dss_stagione(stima: StimaDinamica, storico: Storico, stagione: int,
         if p.stagione != stagione or not p.risultato.novanta_osservato:
             continue
         y = np.array(p.risultato.novanta, dtype=float)
-        casa = 0.0 if p.neutro else 1.0
-        lc, lt = stima.lambdas(p.casa, p.trasferta, ultima, p.neutro)
-        rc = stima.riga_eta(ultima, p.casa, p.trasferta, casa, +1)
-        rt = stima.riga_eta(ultima, p.trasferta, p.casa, casa, -1)
+        lc, lt, rc, rt = stima.medie_partita(p, ultima)
         Vcc = rc @ stima.cov @ rc + 2 * v_team + v_mu
         Vtt = rt @ stima.cov @ rt + 2 * v_team + v_mu
         Vct = rc @ stima.cov @ rt + v_mu
@@ -99,7 +96,8 @@ class RigaSelezione:
 
 
 def seleziona(storico: Storico, candidate: list[Penalita], stagioni_obiettivo: list[int],
-              avanzamento=None, rotture: dict[int, float] | None = None) -> list[RigaSelezione]:
+              avanzamento=None, rotture: dict[int, float] | None = None,
+              c_rotazione: float | None = None, forma_rotazione: str = "tanh") -> list[RigaSelezione]:
     """DSS una stagione avanti per ogni penalità candidata. Le candidate sono
     stimate nell'ordine dato con avvio a caldo dalla precedente sulla stessa
     finestra, quindi conviene ordinarle per tipo e scala crescente."""
@@ -109,7 +107,8 @@ def seleziona(storico: Storico, candidate: list[Penalita], stagioni_obiettivo: l
         passato = Storico(partite=[p for p in storico.partite if p.stagione < T])
         u0 = None
         for i, pen in enumerate(candidate):
-            e = stima_dinamica(passato, pen, rotture=rotture, u0=u0)
+            e = stima_dinamica(passato, pen, rotture=rotture, c_rotazione=c_rotazione,
+                               forma_rotazione=forma_rotazione, u0=u0)
             u0 = e.u
             d, n = dss_stagione(e, storico, T, rotture)
             righe[i][T] = d

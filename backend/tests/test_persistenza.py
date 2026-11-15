@@ -11,10 +11,11 @@ import numpy as np
 import pytest
 from sqlalchemy import create_engine, text
 
-from src.db import (_ensure_forze_tables, _imposta_centrocampo, _imposta_manuale, _leggi_forze,
-                    _leggi_stima, _salva_stima, forze_squadra, stime_modello)
+from src.db import (_attiva_stima, _ensure_forze_tables, _imposta_centrocampo, _imposta_manuale, _leggi_forze,
+                    _leggi_stima, _salva_stima, _stima_corrente_id, forze_squadra, stima_corrente,
+                    stime_modello)
 from src.simulazione.dati import VERSIONE_PARSER
-from src.simulazione.dinamico import PENALITA_SCELTA, ROTTURE_FORMATO, stima_dinamica
+from src.simulazione.dinamico import C_ROTAZIONE, FORMA_ROTAZIONE, PENALITA_SCELTA, ROTTURE_FORMATO, stima_dinamica
 from src.simulazione.persistenza import (bytes_in_matrice, configurazione, matrice_in_bytes,
                                          record_stima, righe_forze, stima_da_record)
 
@@ -24,7 +25,8 @@ MOTORI = ["sqlite"] + (["postgres"] if os.getenv("SIM_TEST_PG") == "1" else [])
 
 @pytest.fixture(scope="module")
 def stima(storico):
-    return stima_dinamica(storico, PENALITA_SCELTA, rotture=ROTTURE_FORMATO)
+    return stima_dinamica(storico, PENALITA_SCELTA, rotture=ROTTURE_FORMATO, c_rotazione=C_ROTAZIONE,
+                          forma_rotazione=FORMA_ROTAZIONE)
 
 
 # ── Conversioni (senza DB) ───────────────────────────────────────────────────
@@ -51,7 +53,27 @@ def test_ricostruzione_dal_record(stima):
     assert np.allclose(r.cov, stima.cov, rtol=1e-10, atol=1e-14)
     assert r.salto(16, 4, 5) == pytest.approx(stima.salto(16, 4, 5))
     assert r.lambdas(16, 1, 7, False) == pytest.approx(stima.lambdas(16, 1, 7, False))
+    assert r.lambdas(16, 1, 7, False, rotazione=True) == pytest.approx(stima.lambdas(16, 1, 7, False, rotazione=True))
+    assert r.tetto_rotazione == stima.tetto_rotazione and r.c_rotazione == C_ROTAZIONE and r.forma_rotazione == FORMA_ROTAZIONE
     assert r.scala_innovazione(13) == pytest.approx(PENALITA_SCELTA.s)
+
+
+def test_record_dinamico_1_ancora_leggibile(storico):
+    """Le stime salvate prima del termine di rotazione (la stima 1 nel DB) non
+    hanno τ: si leggono con τ = 0 fisso."""
+    vecchia = stima_dinamica(storico, PENALITA_SCELTA, rotture=ROTTURE_FORMATO)
+    rec = record_stima(vecchia)
+    c = json.loads(rec["configurazione"])
+    c["versione_modello"] = "dinamico-1"
+    del c["rotazione"]
+    rec["configurazione"] = json.dumps(c)
+    rec["versione_modello"] = "dinamico-1"
+    rec["theta"] = matrice_in_bytes(bytes_in_matrice(rec["theta"])[:-1])
+    rec["u"] = matrice_in_bytes(bytes_in_matrice(rec["u"])[:-1])
+    r = stima_da_record(rec)
+    assert r.tetto_rotazione == 0.0 and r.c_rotazione is None
+    assert np.array_equal(r.forza, vecchia.forza)
+    assert np.allclose(r.cov, vecchia.cov, rtol=1e-10, atol=1e-14)
 
 
 def test_righe_forze(stima):
@@ -94,7 +116,36 @@ def test_salva_e_leggi(conn, stima):
     rec = _leggi_stima(conn, sid)
     assert rec["note"] == "test" and rec["versione_parser"] == VERSIONE_PARSER
     assert np.allclose(stima_da_record(rec).cov, stima.cov, rtol=1e-10, atol=1e-14)
-    assert _leggi_stima(conn)["id"] == sid  # l'ultima
+    assert _leggi_stima(conn)["id"] == sid == _stima_corrente_id(conn)
+    assert all(r["da_stima_corrente"] for r in righe)
+
+
+def test_stima_corrente_esplicita(conn, stima):
+    """La corrente non è "l'ultima inserita": si può archiviare senza attivare,
+    e riattivare una stima precedente."""
+    assert _leggi_stima(conn) is None and _stima_corrente_id(conn) is None
+    prima = _salva_stima(conn, record_stima(stima), righe_forze(stima))
+    altre = [{**r, "att_stimato": r["att_stimato"] + 1.0} for r in righe_forze(stima)]
+    archiviata = _salva_stima(conn, record_stima(stima), altre, corrente=False)
+    assert _stima_corrente_id(conn) == prima and _leggi_stima(conn)["id"] == prima
+    p = {(r["squadra_id"], r["stagione"]): r for r in _leggi_forze(conn)}
+    assert p[(16, 5)]["stima_id"] == prima
+    _attiva_stima(conn, archiviata, altre)
+    q = {(r["squadra_id"], r["stagione"]): r for r in _leggi_forze(conn)}
+    assert _stima_corrente_id(conn) == archiviata
+    assert q[(16, 5)]["stima_id"] == archiviata
+    assert q[(16, 5)]["att_stimato"] == pytest.approx(p[(16, 5)]["att_stimato"] + 1.0)
+    with pytest.raises(ValueError):
+        _attiva_stima(conn, 999, altre)
+
+
+def test_puntatore_ricavato_da_forze_squadra(conn, stima):
+    """Database salvato prima del puntatore: la corrente è quella i cui valori
+    stanno in forze_squadra."""
+    sid = _salva_stima(conn, record_stima(stima), righe_forze(stima))
+    conn.execute(text("DELETE FROM stima_corrente"))
+    _salva_stima(conn, record_stima(stima), righe_forze(stima), corrente=False)
+    assert _stima_corrente_id(conn) == sid
 
 
 def test_valori_manuali_e_centrocampo_sopravvivono_a_una_nuova_stima(conn, stima):
@@ -120,6 +171,9 @@ def test_stagione_nuova_eredita_il_centrocampo(conn, stima):
     _salva_stima(conn, record_stima(stima), nuove)
     p13 = {r["squadra_id"]: r for r in _leggi_forze(conn, stagione=13)}
     assert p13[16]["centrocampo"] == pytest.approx(0.7) and p13[1]["centrocampo"] == 0
+    # Le stagioni non coperte dalla nuova stima restano della precedente, e lo dicono.
+    assert not any(r["da_stima_corrente"] for r in _leggi_forze(conn, stagione=12))
+    assert all(r["da_stima_corrente"] for r in p13.values())
 
 
 def test_centrocampo_fuori_intervallo(conn):
@@ -128,7 +182,7 @@ def test_centrocampo_fuori_intervallo(conn):
 
 
 @pytest.mark.skipif(os.getenv("SIM_TEST_PG") != "1", reason="richiede Postgres (SIM_TEST_PG=1)")
-def test_migration_004_coincide_con_le_tabelle_runtime(stima):
+def test_migrazioni_004_005_coincidono_con_le_tabelle_runtime(stima):
     """Le tabelle create dalla migration hanno le stesse colonne di quelle
     definite in db.py, e ci si può salvare sopra."""
     engine = create_engine(os.environ["DATABASE_URL"])
@@ -136,9 +190,9 @@ def test_migration_004_coincide_con_le_tabelle_runtime(stima):
         tx = c.begin()
         c.execute(text("CREATE SCHEMA sim_mig"))
         c.execute(text("SET LOCAL search_path TO sim_mig"))
-        for f in ("003_squadre.sql", "004_forze_squadra.sql"):
+        for f in ("003_squadre.sql", "004_forze_squadra.sql", "005_stima_corrente.sql"):
             c.exec_driver_sql((MIGRAZIONI / f).read_text(encoding="utf-8"))
-        for tab in (stime_modello, forze_squadra):
+        for tab in (stime_modello, forze_squadra, stima_corrente):
             cols = {r[0]: r[1] for r in c.execute(text(
                 "SELECT column_name, is_nullable FROM information_schema.columns "
                 "WHERE table_schema = 'sim_mig' AND table_name = :t"), {"t": tab.name})}
@@ -146,8 +200,8 @@ def test_migration_004_coincide_con_le_tabelle_runtime(stima):
             for col in tab.columns:
                 assert (cols[col.name] == "YES") == bool(col.nullable), (tab.name, col.name)
         _ensure_forze_tables(c)  # no-op sulle tabelle già create
-        _salva_stima(c, record_stima(stima), righe_forze(stima))
-        assert len(_leggi_forze(c)) == 432
+        sid = _salva_stima(c, record_stima(stima), righe_forze(stima))
+        assert len(_leggi_forze(c)) == 432 and _stima_corrente_id(c) == sid
         tx.rollback()
     engine.dispose()
 
