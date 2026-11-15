@@ -19,6 +19,13 @@ lo scalare τ (tetto_rotazione) in coda a θ e u. Un record dinamico-1 si legge
 aggiungendo τ = 0 in fondo, fisso (non libero): il fattore di Cholesky sui
 parametri liberi resta lo stesso.
 
+Distribuzione al 90' e supplementari (passo 3): la fedeltà piena dei cursori
+(`congiunta.FedeltaPiena.to_dict`) sta nella configurazione sotto la chiave
+"distribuzione", con la sua versione. È lo stesso oggetto che il pannello e il
+motore leggono (`modello_distribuzione`). Record precedenti: chiave assente.
+Le r_et e κ_tie del modello della media (90' Poisson) restano nel record per
+provenienza; il motore usa quelle della distribuzione.
+
 Le righe per squadra e stagione (tabella forze_squadra) contengono i valori
 stimati e deviazioni standard pronte per l'interfaccia, compresa quella del
 salto di forza (att + dif) rispetto alla stagione precedente.
@@ -30,6 +37,7 @@ import json
 
 import numpy as np
 
+from src.simulazione.congiunta import FedeltaPiena, ModelloCongiunto
 from src.simulazione.dati import COMPETIZIONE_ROTAZIONE, FASE_ROTAZIONE, VERSIONE_PARSER
 from src.simulazione.dinamico import Layout, Penalita, StimaDinamica
 
@@ -59,7 +67,7 @@ def bytes_in_triangolo(b: bytes) -> np.ndarray:
     return Lc
 
 
-def configurazione(stima: StimaDinamica) -> dict:
+def configurazione(stima: StimaDinamica, distribuzione: FedeltaPiena | None = None) -> dict:
     return {
         "modello": "forze dinamiche (random walk)",
         "versione_modello": VERSIONE_MODELLO,
@@ -83,14 +91,15 @@ def configurazione(stima: StimaDinamica) -> dict:
         "dataset": stima.dataset,
         "u_liberi": [int(i) for i in np.flatnonzero(stima.liberi)],
         "incertezza": "Cholesky della covarianza di Laplace sui parametri liberi u (riparametrizzazione)",
+        "distribuzione": None if distribuzione is None else distribuzione.to_dict(),
     }
 
 
-def record_stima(stima: StimaDinamica) -> dict:
+def record_stima(stima: StimaDinamica, distribuzione: FedeltaPiena | None = None) -> dict:
     """Riga della tabella stime_modello (senza id e data)."""
     return {
         "modello": "forze dinamiche (random walk)",
-        "configurazione": json.dumps(configurazione(stima)),
+        "configurazione": json.dumps(configurazione(stima, distribuzione)),
         "versione_parser": VERSIONE_PARSER,
         "versione_modello": VERSIONE_MODELLO,
         "phi": stima.phi,
@@ -139,6 +148,58 @@ def stima_da_record(rec: dict) -> StimaDinamica:
         c_rotazione=None if rot is None else rot["c"],
         forma_rotazione="tanh" if rot is None else rot.get("forma", "tanh"),
     )
+
+
+def distribuzione_da_record(rec: dict) -> dict | None:
+    """Fedeltà piena della distribuzione salvata con la stima, o None."""
+    return json.loads(rec["configurazione"]).get("distribuzione")
+
+
+def modello_distribuzione(rec: dict) -> ModelloCongiunto | None:
+    """Modello congiunto a fedeltà piena (t = 1) del record, o None se assente."""
+    d = distribuzione_da_record(rec)
+    return None if d is None else FedeltaPiena.modello_da_dict(d)
+
+
+class DistribuzioneAssente(LookupError):
+    """Nessuna distribuzione leggibile dalla stima corrente: il messaggio è per
+    l'interfaccia, che deve mostrarlo invece di rompersi."""
+
+
+def distribuzione_corrente(rec: dict | None) -> tuple[ModelloCongiunto, dict]:
+    """Ingresso unico di motore e pannello: `rec` è `db.leggi_stima()` SENZA id,
+    cioè il record puntato da stima_corrente (mai un id scritto a mano).
+    Restituisce il modello a fedeltà piena e il dizionario salvato (r_et,
+    κ_tie, pesi). Il salvataggio impedisce di rendere corrente una stima senza
+    distribuzione, ma un database con il puntatore ricavato da forze_squadra
+    (migration 005) può ancora puntare a una stima precedente al passo 3."""
+    if rec is None:
+        raise DistribuzioneAssente("nessuna stima corrente: eseguire python -m src.simulazione.salva_stima")
+    d = distribuzione_da_record(rec)
+    if d is None:
+        raise DistribuzioneAssente(
+            f"la stima corrente ({rec.get('id', '?')}, {rec.get('versione_modello', '?')}) è precedente al "
+            "passo 3 e non contiene la distribuzione al 90': salvare una nuova stima con salva_stima")
+    return FedeltaPiena.modello_da_dict(d), d
+
+
+def confronta_media(a: dict, b: dict) -> dict:
+    """Confronto fra le stime della media di due record: impronta del dataset,
+    versioni, configurazione della penalità e scarto massimo su θ e sulla
+    Cholesky. Serve a rendere visibile una ri-stima che ha preso un'altra strada."""
+    ca, cb = json.loads(a["configurazione"]), json.loads(b["configurazione"])
+    ta, tb = bytes_in_matrice(a["theta"]), bytes_in_matrice(b["theta"])
+    la, lb = bytes_in_matrice(a["chol_u"]), bytes_in_matrice(b["chol_u"])
+    stessa_forma = ta.shape == tb.shape and la.shape == lb.shape
+    chiavi = ("versione_modello", "versione_parser", "penalita", "rotture", "rotazione", "stagioni", "squadre")
+    return {
+        "stessa_impronta": a["impronta_dataset"] is not None and a["impronta_dataset"] == b["impronta_dataset"],
+        "configurazione_diversa": [k for k in chiavi if ca.get(k) != cb.get(k)],
+        "max_delta_theta": float(np.abs(ta - tb).max()) if stessa_forma else None,
+        "max_delta_chol": float(np.abs(la - lb).max()) if stessa_forma else None,
+        "delta_phi": float(cb["phi"] - ca["phi"]),
+        "delta_loglik": float(cb["loglik"] - ca["loglik"]),
+    }
 
 
 def righe_forze(stima: StimaDinamica) -> list[dict]:

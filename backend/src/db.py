@@ -1,6 +1,7 @@
 """
 Connessione PostgreSQL e helper per salvataggio/lettura partite.
 """
+import json
 import os
 from sqlalchemy import (
     CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, MetaData,
@@ -357,11 +358,24 @@ def _stima_corrente_id(conn) -> int | None:
     return None if v is None else int(v)
 
 
+class StimaSenzaDistribuzione(ValueError):
+    """La stima non contiene la distribuzione al 90' (passo 3): non può essere
+    corrente, perché motore e pannello la leggono dal record corrente."""
+
+
+def _ha_distribuzione(configurazione: str) -> bool:
+    return json.loads(configurazione).get("distribuzione") is not None
+
+
 def _salva_stima(conn, record: dict, righe: list[dict], note: str | None = None,
                  corrente: bool = True) -> int:
     """Inserisce la stima. Con `corrente` (default) la rende la stima corrente:
     scrive i suoi valori stimati in forze_squadra e sposta il puntatore, nella
-    stessa transazione. Con corrente=False la archivia soltanto."""
+    stessa transazione. Con corrente=False la archivia soltanto. Una stima senza
+    distribuzione si può solo archiviare (StimaSenzaDistribuzione)."""
+    if corrente and not _ha_distribuzione(record["configurazione"]):
+        raise StimaSenzaDistribuzione("una stima senza distribuzione non può diventare corrente: "
+                                      "salvala con corrente=False")
     _ensure_forze_tables(conn)
     stima_id = int(conn.execute(insert(stime_modello).values(**record, note=note)).inserted_primary_key[0])
     if corrente:
@@ -374,8 +388,12 @@ def _attiva_stima(conn, stima_id: int, righe: list[dict]) -> None:
     """Rende corrente una stima già salvata; `righe` sono le sue righe di forze
     (persistenza.righe_forze sulla stima ricostruita dal record)."""
     _ensure_forze_tables(conn)
-    if conn.execute(text("SELECT 1 FROM stime_modello WHERE id = :i"), {"i": stima_id}).first() is None:
+    conf = conn.execute(text("SELECT configurazione FROM stime_modello WHERE id = :i"), {"i": stima_id}).scalar()
+    if conf is None:
         raise ValueError(f"stima {stima_id} inesistente")
+    if not _ha_distribuzione(conf):
+        raise StimaSenzaDistribuzione(f"la stima {stima_id} non ha la distribuzione al 90' "
+                                      "e non può diventare corrente")
     _scrivi_forze(conn, stima_id, righe)
     _imposta_corrente(conn, stima_id)
 

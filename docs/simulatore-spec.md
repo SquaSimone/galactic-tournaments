@@ -199,8 +199,8 @@ partite ai rigori li richiedono.
   la differenza reti è 0, al ritorno se pareggia il totale. Nessuna regola dei
   gol in trasferta. La regola spiega tutto lo storico senza eccezioni.
 - Incrementi dei supplementari: Pois(r λ/3) per lato, celle in parità × κ_tie,
-  rinormalizzato. Con marginali Poisson r ≈ 0,72 e κ_tie ≈ 0,43 (z ≈ −5):
-  valori da ristimare quando sarà scelta la famiglia della sezione 10.1.
+  rinormalizzato. Con marginali Poisson r ≈ 0,72 e κ_tie ≈ 0,43 (z ≈ −5);
+  ristimati a fedeltà piena con la distribuzione del passo 3 (10.14).
 - Rigori: 0,5 fisso, parametro esposto ma non stimato (decisi a mano senza un
   meccanismo). L'avanzamento nelle coppe non va usato come segnale di forza.
 - Notazione: nelle partite ai rigori il punteggio scritto è a fine
@@ -331,6 +331,21 @@ stima vengono i valori (`da_stima_corrente` segnala le righe di stagioni non
 coperte dalla corrente). Si può archiviare senza attivare (`--non-corrente`)
 e riattivare una stima salvata (`--attiva ID`). Le stime salvate in
 dinamico-1 (senza termine di rotazione) restano leggibili con τ = 0.
+
+**Guardia sul puntatore (dal passo 3).** Motore e pannello leggono la
+distribuzione al 90' dal record corrente, quindi la corrente può puntare solo a
+una stima che la contiene: salvarne una senza come corrente, o attivarla, è
+rifiutato (`StimaSenzaDistribuzione`); le stime 1 e 2 restano archiviate e
+leggibili. Ingresso unico per motore e pannello:
+`persistenza.distribuzione_corrente(db.leggi_stima())`, senza id. Se il
+puntatore è stato ricavato da `forze_squadra` su un database precedente
+(migration 005) e punta a una stima senza distribuzione, solleva
+`DistribuzioneAssente` con un messaggio da mostrare, invece di rompersi. Un
+test vieta id di stima letterali nel codice dell'applicazione. `salva_stima`
+confronta la media appena stimata con quella della corrente
+(`confronta_media`: impronta del dataset, configurazione, max |Δθ| e
+|ΔL| sulla Cholesky), così una ri-stima che prende un'altra strada è visibile
+prima di salvarla.
 
 ### 10.8 Campione congelato e dati di produzione
 
@@ -520,11 +535,18 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
 - Spegnere un cursore non riporta al modello precedente: le forze sono stimate
   con il termine. Esempio: "sorprese in Champions" a 0 dà le forze nuove senza
   attenuazione, cioè gironi più prevedibili di qualunque stagione giocata.
-- La direzione delle preferenze espresse dall'autore è coerente in quattro
-  occasioni (più goleade; meno 3-1 e 2-0, già corretti a mano nelle stagioni
-  recenti; sorprese in Champions; partite squilibrate meno scontate): **meno
-  determinismo e meno stile del suo storico**. Quando un parametro può essere
-  esposto o fissato, il default è esporlo.
+- Dove l'autore si è espresso esplicitamente, la direzione è coerente in
+  quattro occasioni (più goleade; meno 3-1 e 2-0, già corretti a mano nelle
+  stagioni recenti; sorprese in Champions; partite squilibrate meno scontate):
+  **meno determinismo e meno stile del suo storico**. Non vale per tutto lo
+  stile: i pesi sullo scarto con segno (passo 3, 10.14) mostrano che la
+  correzione dello scarto di 2 è quasi completa sulle vittorie in casa (2-0,
+  3-1, quelle nominate), mentre sulle vittorie in trasferta (0-2, 1-3) la
+  preferenza per lo scarto di 2 è **cresciuta** nelle stagioni recenti. Accanto
+  alle correzioni consapevoli ci sono abitudini non esaminate che vanno in
+  senso opposto. Quando un parametro può essere esposto o fissato, il default
+  è esporlo: non perché la direzione delle preferenze sia una, ma perché non
+  lo è.
 
 ### 10.14 Passo 3: bersaglio e criterio di arresto
 
@@ -535,6 +557,83 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
   decrescenti** verso il passato; le stagioni di validazione sono quelle
   recenti. La scelta di K (fatta su 6 coppie di stagioni lungo tutto lo
   storico) va rifatta così, e i pesi ristimati.
+- **Scelta di K sulle stagioni recenti: K = 5, h = 4.** Bersagli S10, S11,
+  S12 a una stagione avanti; pesi 0,5^((T − 1 − s)/h) sulle stagioni s < T
+  (h = 4: circa 8,6 stagioni effettive); medie dal modello corrente. Il
+  log-score fuori campione non distingue le varianti (K da 5 a 8, h da 1 a ∞:
+  3 punti in tutto su circa 3500 prestazioni). **K = 5 per parsimonia**: quando
+  due modelli sono empiricamente indistinguibili il più semplice è il default.
+  Log-score (K = 5 è il migliore, di 1,6 punti) e tabella dei conteggi sono
+  non-obiezioni, non argomenti: lo sforamento di K ≥ 6 sui 4 gol (circa 60,5
+  prestazioni a stagione contro 68,3, z ≈ 1,6) è compatibile col caso, perché
+  la banda per classe è di circa un sigma (vedi il criterio di arresto sotto).
+  Pesi per la S13 con le sole marginali: γ_2..γ_5 = −0,274, −0,455, −1,141,
+  −2,579, coda lineare oltre 5 (ristimati nella stima congiunta).
+  Il requisito precedente "pesi liberi che coprano 5 e 6 gol" (K = 7, scelto
+  su tutto lo storico) è **superato, non allentato**: nasceva dal deficit di
+  goleade su tutto lo storico, dove i log-pesi accelerano e una retta tirata
+  dal quinto gol penalizza troppo poco il sesto e il settimo. Con il bersaglio
+  spostato sulle stagioni recenti la curva è più piatta (dispersione 0,72–0,78
+  contro 0,59 delle prime stagioni), l'estrapolazione lineare basta, e la
+  verifica diretta lo conferma: prestazioni da 6 gol 2,2 previste contro 2,3
+  osservate a stagione.
+- **Fedeltà 1 = fit pesato sulle stagioni recenti.** L'estremo t = 1 dei
+  cursori è la stima congiunta con i pesi sulle stagioni (h = 2 comune a
+  conteggi e scarto, bersaglio S13, 5,66 stagioni effettive), non quella su
+  tutto lo storico. È questo l'oggetto che si salva con la stima
+  (configurazione → "distribuzione", `congiunta.FedeltaPiena`) e su cui si
+  calcola la colonna "posizione dei cursori" del pannello.
+- **Struttura scelta (modello congiunto).**
+  p(x, y) ∝ Pois(x; a*) Pois(y; b*) · exp(w_c(x) + w_t(y) + ψ(x − y)), con
+  (a*, b*) risolti in 2-D perché E[x] = λ_c ed E[y] = λ_t restino esatte.
+  - Pesi sui conteggi separati per casa e trasferta, K = 5 ciascuno, γ_0 =
+    γ_1 = 0 su ciascun lato (le due coppie di direzioni affini sono assorbite
+    da normalizzazione e medie interne, verificato numericamente).
+  - Pesi sullo scarto con segno, M = 4: ψ_0 = 0 e ψ_{+1} = ψ_{−1} (il termine
+    c·(x − y) è assorbito dalle medie interne: non duplica il fattore campo).
+  - Stima **congiunta**, non a stadi: aggiungere ψ sposta γ_3 da −0,45 a
+    −0,66 (2,7 errori standard; correlazioni canoniche fra i blocchi 0,63 /
+    0,37 / 0,18 / 0,04) e la stima a stadi perde 8 punti fuori campione.
+  - Partite ai rigori senza 90' scritto: contributo log Σ_j p(a − j, b − j) ·
+    p_sup(j, j); forma e supplementari si stimano alternando (3 giri).
+  - Perché questa struttura (residui di ψ simmetrico su S10–S12): vittorie in
+    casa di 2 gol sovrastimate (z −2,9), in trasferta sottostimate (z +2,4);
+    3 gol in casa sovrastimati in ogni variante con pesi comuni (117 contro
+    98,5 a stagione, z −3,4: 3-0, 3-1, 3-2). Log-score fuori campione (S10–S12,
+    stima congiunta, M = 4; ottimistici per selezione, vedi sotto):
+
+    | | h = ∞ | 4 | 2 | 1 | 0,5 |
+    |---|---|---|---|---|---|
+    | ψ = 0 (K5 indipendenti) | −5047,0 | | | | |
+    | ψ simmetrico | −5034,3 | −5027,7 | −5024,9 | −5023,9 | −5024,1 |
+    | ψ con segno | −5029,1 | −5023,1 | −5021,1 | −5022,0 | −5026,1 |
+    | con segno + lati | −5026,2 | −5019,9 | **−5017,7** | −5018,4 | |
+
+    La memoria conta sugli scarti (8–10 punti fra h = ∞ e l'ottimo) molto
+    più che sui conteggi (1,5). M = 4 batte M = 3 di 8 punti, M = 5 è
+    uguale. Σz² sui 15 punteggi: 76,8 (ψ = 0), 40,7, 31,6, 20,3.
+  - Curva a fedeltà 1 (S13): log-pesi γ_2..γ_5 in casa −0,185, −0,577,
+    −0,933, −2,214, in trasferta −0,505, −0,658, −1,542, −2,641; ψ_|1|
+    −0,097; ψ_{+2..+3, ≥+4} 0,098, 0,113, −0,462; ψ_{−2..−3, ≤−4} 0,502,
+    0,151, −0,766. **Non si riportano errori standard dei singoli
+    coefficienti**: i pesi adiacenti dello stesso lato sono correlati fino a
+    0,94 (casa 0,88/0,93/0,94, trasferta 0,80/0,84/0,78), quindi i singoli γ
+    sono mal determinati mentre la curva è ben determinata, e un γ "non
+    significativo" direbbe qualcosa della parametrizzazione, non dei dati.
+    L'incertezza si riporta sulle quantità osservabili: frequenze previste per
+    classe con errore delta dalla covarianza sandwich
+    (`congiunta.frequenze_previste`; gli errori sandwich sono circa 1,46 volte
+    quelli dell'hessiana pesata, come atteso da √(12/5,66)). Sul calendario
+    della S12 (588 partite), partite per stagione, fedeltà 1 (errore) contro
+    Poisson: 0-0 15,6 (1,0) / 25,8; 1-0 33,6 (1,7) / 44,5; 3-1 43,9 (2,2) /
+    30,7; scarto 2 173,0 (4,6) / 133,2; scarto ≥ 5 6,8 (0,5) / 22,3; 3 gol in
+    casa 104,2 (3,3) / 88,7; 5 gol in trasferta 2,3 (0,4) / 7,9. Errori
+    relativi fra 1% e 8%, 16% solo per le classi da 1–2 partite a stagione.
+  - Unico contrasto riportato sui coefficienti, perché identificato
+    dall'ancoraggio e con una lettura diretta (asimmetria dello scarto di 2):
+    ψ_{−2} − ψ_{+2} = 0,40, z 2,8. Al calare di h, ψ_{+2} va da 0,12 a −0,03 e
+    ψ_{−2} da 0,42 a 0,70: la correzione dello scarto di 2 è quasi completa in
+    casa, mentre in trasferta la preferenza è cresciuta (10.13).
 - **Criterio di arresto, fissato prima di stimare.** Per i 15 punteggi più
   comuni e per la distribuzione dello scarto, la frequenza prevista fuori
   campione deve stare entro il più largo fra ±10%, ±2 partite a stagione e
@@ -542,13 +641,64 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
   validazione. La deviazione standard fra le stagioni **non** è il pavimento
   giusto: contiene la deriva di stile (1-0: 15,6 partite contro 6,9 della sola
   variabilità casuale).
+  **Rivisto dopo la stima di ψ.** Per molte classi la banda è l'errore
+  standard della media su tre stagioni, cioè circa un sigma: "tutte le classi
+  entro la banda" non lo passa quasi mai nemmeno il modello vero (in media 4,9
+  sforamenti su 21 classi, 95° percentile 8). Criterio primario: **Σz² sui 15
+  punteggi più comuni** (z = (osservato − previsto)/√Σp(1−p), medie su S10–S12),
+  confrontato con la sua distribuzione nulla; il numero di sforamenti delle
+  bande resta come descrittivo. Nulla per bootstrap parametrico che ripete la
+  procedura fuori campione: per ogni bersaglio T si simulano le stagioni ≤ T dal
+  modello stimato su < T, si ristima la forma sulla replica con gli stessi
+  pesi, si prevede la replica di T (medie fisse come nella procedura osservata;
+  struttura fissa, la selezione non è ripetuta; ristima con tre passi di
+  Newton a hessiana fissa, entro 0,1–0,26 errori standard dalla stima
+  completa). Fuori campione la ristima *allarga* la nulla (aggiunge la
+  variabilità della stima alla previsione): Σz² medio 15,9 con ristima contro
+  14,5 senza; ignorarla penalizzerebbe il modello. Modello scelto: Σz² 20,2,
+  p = 0,22 (sforamenti 8, p = 0,08; Σz² sullo scarto, 6 classi, 5,9, p = 0,47).
+  L'ottimismo da selezione (h, M, segno, lati e K scelti su S10–S12) non è nella
+  nulla: controllo a parte selezionando su S10–S11 e verificando su S12 una
+  volta, senza riselezionare. La struttura scelta su S10–S11 è prima anche su
+  S12 (su 27 varianti), quindi nessun artefatto grossolano. I guadagni di
+  log-score su S10–S12 restano stime ottimistiche e non vanno citati come
+  imparziali.
 - **Cursori della distribuzione.** Due, separati: pesi sui conteggi e pesi
   sullo scarto, ciascuno moltiplicato per t ∈ [0, 1] (0 = Poisson, 1 = stima;
   le medie restano esatte in ogni posizione). Accanto, la tabella delle
   frequenze per stagione (vittorie casa/pareggi/trasferta, 0-0, 1-0, 2-0, 3-1,
   3-2, scarti 1, 2 e ≥ 5, squadra con ≥ 7 gol) in tre colonne: posizione dei
   cursori e Poisson sul calendario da simulare con le forze correnti, storico
-  sulle stagioni recenti. Calcolata analiticamente, non per simulazione. Nello
-  stesso pannello gli indicatori del centrocampo (10.4).
-- **Supplementari.** κ_tie e r si stimano a fedeltà piena e restano fissi;
-  spostando i cursori cambia un po' la frequenza dei rigori.
+  sulle stagioni recenti. Calcolata analiticamente, non per simulazione; dove
+  serve un'incertezza è quella delle frequenze (errore delta), mai quella dei
+  coefficienti. Fra gli indicatori, per le partite a eliminazione del
+  calendario: **supplementari e rigori attesi nella posizione corrente dei
+  cursori** (`congiunta.indicatori_eliminazione`; gara secca, ritorno con
+  andata giocata, ritorno con andata da simulare), accanto a fedeltà 1 e
+  storico. Nello stesso pannello gli indicatori del centrocampo (10.4).
+- **Supplementari.** κ_tie e r si stimano a fedeltà piena (con gli stessi
+  pesi sulle stagioni, a distribuzione al 90' fissata) e restano fissi. r =
+  0,605 (errore sandwich su log r 0,15), κ_tie = 0,301 (0,25); senza pesi
+  0,705 e 0,423, con il 90' Poisson del modello della media 0,721 e 0,433.
+  Il calo è nei dati: supplementari finiti ai rigori 0,36–0,41 in S1–S6, 0,27
+  in S10–S12. Tenerli fissi è un'approssimazione più grossa di quanto
+  sembrasse, ma i cursori li toccano poco: con le medie esatte la probabilità
+  di parità al 90' quasi non dipende dalla forma (pareggi S12: 119,8 a
+  fedeltà 1, 122,3 Poisson). Sulle 1127 partite a eliminazione dello storico,
+  rigori attesi 62,7 a fedeltà 1, 62,7 tutto Poisson, da 60,3 a 65,2 nelle
+  posizioni miste; quota rigori/supplementari 0,29 in ogni posizione
+  (osservata 0,33; 0,31 contro 0,27 in S10–S12).
+- **Limite noto: parità cercate nelle eliminazioni.** Il modello prevede
+  troppo pochi supplementari, in ogni posizione dei cursori: 215 contro 304
+  osservati sullo storico, 56,6 contro 82 in S10–S12. Non è la forma: è il
+  contesto. Parità al 90' (o totale pari al ritorno) previste contro
+  osservate: fase a punti 1062,6 / 1130 (z +2,3; il fit è pesato sulle
+  stagioni recenti), gara secca 164,0 / 221 (z +5,0), ritorno 50,6 / 83
+  (z +4,9); rapporto di quote circa 1,5 in gara secca e 1,85 al ritorno,
+  con osservati sopra i previsti in 19 delle 20 fasi più numerose. È un'altra firma d'autore (10.13): nelle
+  eliminazioni il punteggio si scrive in modo da arrivare ai supplementari.
+  Le r e κ_tie non ne sono toccate (sono stimate sulle partite che ai
+  supplementari ci sono arrivate). Proposta, da decidere: un termine η sulle
+  celle che mandano ai supplementari nelle partite a eliminazione (x − y = d),
+  a medie esatte, stimato con la forma ed esposto come cursore con valore
+  neutro 0.

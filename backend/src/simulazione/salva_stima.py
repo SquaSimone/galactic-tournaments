@@ -7,6 +7,9 @@ Stima il modello dinamico con la configurazione scelta e la salva nel DB.
     python -m src.simulazione.salva_stima --non-corrente  # archivia senza attivarla
     python -m src.simulazione.salva_stima --attiva ID     # rende corrente una stima salvata
 
+Con la stima della media si stima la distribuzione al 90' e i supplementari a
+fedeltà piena (congiunta.stima_fedelta_piena), salvata nella configurazione.
+
 Una nuova stima diventa la stima corrente (tabella stima_corrente) e aggiorna
 solo i valori stimati in forze_squadra: valori manuali e centrocampo restano
 come sono. Ogni stima resta in stime_modello con la sua provenienza e la
@@ -17,9 +20,42 @@ from __future__ import annotations
 import argparse
 import time
 
+import numpy as np
+
+from src.simulazione.congiunta import (classi_pannello, frequenze_previste, indicatori_eliminazione,
+                                       osservazioni, stima_fedelta_piena)
+from src.simulazione.dati import contesti_supplementari
 from src.simulazione.dati import carica_json, carica_partite
 from src.simulazione.dinamico import C_ROTAZIONE, FORMA_ROTAZIONE, PENALITA_SCELTA, ROTTURE_FORMATO, stima_dinamica
-from src.simulazione.persistenza import record_stima, righe_forze
+from src.simulazione.persistenza import confronta_media, record_stima, righe_forze
+
+
+def riassunto_distribuzione(storico, stima, distr) -> None:
+    """Curva dei pesi senza errori sui singoli coefficienti (mal determinati:
+    correlazioni fino a 0,93 fra pesi adiacenti), incertezza sulle frequenze
+    previste per classe nell'ultima stagione, supplementari e rigori."""
+    m = distr.modello
+    for nome, v in zip(m.struttura.nomi(), m.parametri):
+        print(f"  {nome:16s} {v:+.3f}")
+    ultima = max(p.stagione for p in storico.partite)
+    partite = [p for p in storico.partite if p.stagione == ultima]
+    lam = np.array([stima.medie_partita(p)[:2] for p in partite])
+    n = len(partite)
+    f = frequenze_previste(m, lam[:, 0], lam[:, 1], classi_pannello(m.struttura.Y), distr.forma.cov)
+    print(f"frequenze previste sul calendario della S{ultima} ({n} partite), con errore standard:")
+    for k, (q, se) in f.items():
+        print(f"  {k:22s} {q * n:7.1f} ({se * n:.1f})")
+    ctx = contesti_supplementari(storico)
+    ko = [(p, l) for p, l in zip(partite, lam) if ctx[p.indice] is not None]
+    if ko:
+        d = np.array([ctx[p.indice] for p, _ in ko])
+        lk = np.array([l for _, l in ko])
+        for t in (1.0, 0.0):
+            ind = indicatori_eliminazione(m.con_cursori(t, t), distr.r_et, distr.kappa_tie, lk[:, 0], lk[:, 1], d)
+            print(f"  cursori a {t:g}: supplementari {ind['supplementari']:.1f}, rigori {ind['rigori']:.1f} "
+                  f"su {len(ko)} partite a eliminazione (osservati "
+                  f"{sum(p.risultato.supplementari_giocati for p, _ in ko)} e "
+                  f"{sum(p.risultato.rigori is not None for p, _ in ko)})")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,7 +74,12 @@ def main(argv: list[str] | None = None) -> int:
         if rec is None:
             print(f"stima {args.attiva} inesistente")
             return 1
-        attiva_stima(args.attiva, righe_forze(stima_da_record(rec)))
+        from src.db import StimaSenzaDistribuzione
+        try:
+            attiva_stima(args.attiva, righe_forze(stima_da_record(rec)))
+        except StimaSenzaDistribuzione as e:
+            print(e)
+            return 1
         print(f"stima {args.attiva} ({rec['versione_modello']}) ora corrente")
         return 0
 
@@ -56,12 +97,27 @@ def main(argv: list[str] | None = None) -> int:
           f"gradiente max {stima.gradiente_max:.1e}, phi {stima.phi:.3f}, "
           f"scala {stima.penalita.s}, scale effettive {stima.scale_effettive()}, "
           f"tetto rotazione {stima.tetto_rotazione:.3f}, gdl {stima.gdl_efficaci:.1f}")
+    t = time.time()
+    oss = osservazioni(storico.partite, [stima.medie_partita(p)[:2] for p in storico.partite])
+    distr = stima_fedelta_piena(oss)
+    print(f"distribuzione in {time.time() - t:.1f}s: h {distr.h}, bersaglio S{distr.bersaglio}, "
+          f"stagioni effettive {distr.stagioni_effettive:.2f}, giri {distr.giri}, "
+          f"r supplementari {distr.r_et:.3f}, kappa_tie {distr.kappa_tie:.3f}")
+    riassunto_distribuzione(storico, stima, distr)
+    rec = record_stima(stima, distr)
+    if not args.json:
+        from src.db import leggi_stima
+        corrente = leggi_stima()
+        if corrente is not None:
+            c = confronta_media(corrente, rec)
+            print(f"media rispetto alla stima corrente {corrente['id']}: stessa impronta {c['stessa_impronta']}, "
+                  f"configurazione diversa in {c['configurazione_diversa'] or 'nessuna voce'}, "
+                  f"max |Δθ| {c['max_delta_theta']}, max |ΔL| {c['max_delta_chol']}, Δφ {c['delta_phi']:+.2e}")
     if args.prova:
         return 0
 
     from src.db import salva_stima
-    stima_id = salva_stima(record_stima(stima), righe_forze(stima), note=args.note,
-                           corrente=not args.non_corrente)
+    stima_id = salva_stima(rec, righe_forze(stima), note=args.note, corrente=not args.non_corrente)
     stato = "archiviata, NON corrente" if args.non_corrente else "corrente"
     print(f"salvata come stima {stima_id} ({stato}): {len(stima.stagioni)} stagioni x {len(stima.squadre)} squadre")
     return 0
