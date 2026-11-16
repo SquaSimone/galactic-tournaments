@@ -489,6 +489,14 @@ il test di Pullsar (z S1–4 −2,08).
   Esempio: c del termine di rotazione. Gli errori standard degli altri
   parametri sono allora condizionati a quel valore e sottostimano un po'
   l'incertezza vera.
+- **Eccessi relativi su baseline diverse non si confrontano.** Tre rapporti
+  osservati/previsti su probabilità di partenza diverse possono raccontare
+  una storia coerente (6% / 35% / 64% per fase a punti, gara secca e ritorno)
+  che un parametro solo produce da sé (10.14, η). Si confrontano le stime.
+- **Un residuo statisticamente chiaro si riporta anche in partite per
+  stagione.** Uno z senza quella traduzione sembra un difetto grave; con la
+  traduzione si vede se vale un parametro (10.14: circa 2 qualificazioni
+  larghe in meno a stagione, z −4,6).
 
 ### 10.12 Limiti noti del modello della media
 
@@ -528,7 +536,9 @@ il test di Pullsar (z S1–4 −2,08).
 Alcune regolarità dello storico non sono proprietà della lega ma abitudini di
 chi scriveva i risultati: la sottodispersione (pochi 0 e poche goleade), la
 preferenza per lo scarto di 2 (2-0, 3-1 invece di 1-0, 3-2), le sorprese nella
-prima fase dei gironi di Champions. Schema comune: **si stimano** (altrimenti
+prima fase dei gironi di Champions, le parità cercate nelle eliminazioni per
+arrivare ai supplementari (involontaria, e giudicata eccessiva da Simone una
+volta misurata: la terza abitudine che giudica troppo forte). Schema comune: **si stimano** (altrimenti
 sporcano le forze), **si congelano**, e si espongono come cursori con un
 valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
 
@@ -594,6 +604,11 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
   - Stima **congiunta**, non a stadi: aggiungere ψ sposta γ_3 da −0,45 a
     −0,66 (2,7 errori standard; correlazioni canoniche fra i blocchi 0,63 /
     0,37 / 0,18 / 0,04) e la stima a stadi perde 8 punti fuori campione.
+  - Contesto del turno: un termine η sulle celle che mandano ai supplementari
+    (x − y = d) nelle partite a eliminazione, a medie esatte, stimato con la
+    forma (vedi "Parità cercate nelle eliminazioni" sotto). La distribuzione
+    di una partita dipende dalle due medie **e dal contesto** (tipo,
+    profondità del turno, d), che il motore passa partita per partita.
   - Partite ai rigori senza 90' scritto: contributo log Σ_j p(a − j, b − j) ·
     p_sup(j, j); forma e supplementari si stimano alternando (3 giri).
   - Perché questa struttura (residui di ψ simmetrico su S10–S12): vittorie in
@@ -612,10 +627,12 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
     La memoria conta sugli scarti (8–10 punti fra h = ∞ e l'ottimo) molto
     più che sui conteggi (1,5). M = 4 batte M = 3 di 8 punti, M = 5 è
     uguale. Σz² sui 15 punteggi: 76,8 (ψ = 0), 40,7, 31,6, 20,3.
-  - Curva a fedeltà 1 (S13): log-pesi γ_2..γ_5 in casa −0,185, −0,577,
-    −0,933, −2,214, in trasferta −0,505, −0,658, −1,542, −2,641; ψ_|1|
-    −0,097; ψ_{+2..+3, ≥+4} 0,098, 0,113, −0,462; ψ_{−2..−3, ≤−4} 0,502,
-    0,151, −0,766. **Non si riportano errori standard dei singoli
+  - Curva a fedeltà 1 (S13, con η): log-pesi γ_2..γ_5 in casa −0,182,
+    −0,571, −0,926, −2,203, in trasferta −0,503, −0,656, −1,541, −2,637;
+    ψ_|1| −0,029; ψ_{+2..+3, ≥+4} 0,170, 0,188, −0,382; ψ_{−2..−3, ≤−4}
+    0,573, 0,224, −0,691. Senza η (stima 3) ψ_|1| era −0,097: il "deficit di
+    vittorie di un gol" era in buona parte il trasferimento 1 → 0 delle
+    eliminazioni assorbito dalla forma comune. **Non si riportano errori standard dei singoli
     coefficienti**: i pesi adiacenti dello stesso lato sono correlati fino a
     0,94 (casa 0,88/0,93/0,94, trasferta 0,80/0,84/0,78), quindi i singoli γ
     sono mal determinati mentre la curva è ben determinata, e un γ "non
@@ -631,7 +648,7 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
     relativi fra 1% e 8%, 16% solo per le classi da 1–2 partite a stagione.
   - Unico contrasto riportato sui coefficienti, perché identificato
     dall'ancoraggio e con una lettura diretta (asimmetria dello scarto di 2):
-    ψ_{−2} − ψ_{+2} = 0,40, z 2,8. Al calare di h, ψ_{+2} va da 0,12 a −0,03 e
+    ψ_{−2} − ψ_{+2} = 0,40, z 2,8 (con e senza η). Al calare di h, ψ_{+2} va da 0,12 a −0,03 e
     ψ_{−2} da 0,42 a 0,70: la correzione dello scarto di 2 è quasi completa in
     casa, mentre in trasferta la preferenza è cresciuta (10.13).
 - **Criterio di arresto, fissato prima di stimare.** Per i 15 punteggi più
@@ -663,9 +680,10 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
   S12 (su 27 varianti), quindi nessun artefatto grossolano. I guadagni di
   log-score su S10–S12 restano stime ottimistiche e non vanno citati come
   imparziali.
-- **Cursori della distribuzione.** Due, separati: pesi sui conteggi e pesi
-  sullo scarto, ciascuno moltiplicato per t ∈ [0, 1] (0 = Poisson, 1 = stima;
-  le medie restano esatte in ogni posizione). Accanto, la tabella delle
+- **Cursori della distribuzione.** Tre, separati: pesi sui conteggi, pesi
+  sullo scarto e parità cercate nelle eliminazioni (η), ciascuno moltiplicato
+  per t ∈ [0, 1] (0 = Poisson / nessun eccesso, 1 = stima; le medie restano
+  esatte in ogni posizione). Accanto, la tabella delle
   frequenze per stagione (vittorie casa/pareggi/trasferta, 0-0, 1-0, 2-0, 3-1,
   3-2, scarti 1, 2 e ≥ 5, squadra con ≥ 7 gol) in tre colonne: posizione dei
   cursori e Poisson sul calendario da simulare con le forze correnti, storico
@@ -676,29 +694,112 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
   cursori** (`congiunta.indicatori_eliminazione`; gara secca, ritorno con
   andata giocata, ritorno con andata da simulare), accanto a fedeltà 1 e
   storico. Nello stesso pannello gli indicatori del centrocampo (10.4).
+  **Corrispondenza leggibile fra cursori e righe**: con tre leve il pannello
+  dichiara per ogni riga quale cursore la muove (per esempio raggruppando le
+  righe sotto il proprio cursore, o con un'etichetta per riga), calcolata, non
+  scritta a mano: per ogni riga la variazione fra t = 0 e t = 1 di ciascun
+  cursore, con gli altri fermi. Righe e cursori: conteggi (0-0, ≥ 7 gol, gol
+  per lato) → pesi sui conteggi; scarti 1, 2, ≥ 5, 2-0, 3-1 → pesi sullo
+  scarto; **supplementari e rigori → solo il terzo cursore** (η): i primi due
+  li muovono di pochi punti percentuali (rigori sullo storico da 60 a 65 a
+  η = 0), η da 60 a 86. Senza questa corrispondenza tre leve diventano
+  tentativi a caso.
 - **Supplementari.** κ_tie e r si stimano a fedeltà piena (con gli stessi
   pesi sulle stagioni, a distribuzione al 90' fissata) e restano fissi. r =
-  0,605 (errore sandwich su log r 0,15), κ_tie = 0,301 (0,25); senza pesi
-  0,705 e 0,423, con il 90' Poisson del modello della media 0,721 e 0,433.
-  Il calo è nei dati: supplementari finiti ai rigori 0,36–0,41 in S1–S6, 0,27
-  in S10–S12. Tenerli fissi è un'approssimazione più grossa di quanto
-  sembrasse, ma i cursori li toccano poco: con le medie esatte la probabilità
-  di parità al 90' quasi non dipende dalla forma (pareggi S12: 119,8 a
-  fedeltà 1, 122,3 Poisson). Sulle 1127 partite a eliminazione dello storico,
-  rigori attesi 62,7 a fedeltà 1, 62,7 tutto Poisson, da 60,3 a 65,2 nelle
-  posizioni miste; quota rigori/supplementari 0,29 in ogni posizione
-  (osservata 0,33; 0,31 contro 0,27 in S10–S12).
-- **Limite noto: parità cercate nelle eliminazioni.** Il modello prevede
-  troppo pochi supplementari, in ogni posizione dei cursori: 215 contro 304
-  osservati sullo storico, 56,6 contro 82 in S10–S12. Non è la forma: è il
-  contesto. Parità al 90' (o totale pari al ritorno) previste contro
-  osservate: fase a punti 1062,6 / 1130 (z +2,3; il fit è pesato sulle
-  stagioni recenti), gara secca 164,0 / 221 (z +5,0), ritorno 50,6 / 83
-  (z +4,9); rapporto di quote circa 1,5 in gara secca e 1,85 al ritorno,
-  con osservati sopra i previsti in 19 delle 20 fasi più numerose. È un'altra firma d'autore (10.13): nelle
-  eliminazioni il punteggio si scrive in modo da arrivare ai supplementari.
-  Le r e κ_tie non ne sono toccate (sono stimate sulle partite che ai
-  supplementari ci sono arrivate). Proposta, da decidere: un termine η sulle
-  celle che mandano ai supplementari nelle partite a eliminazione (x − y = d),
-  a medie esatte, stimato con la forma ed esposto come cursore con valore
-  neutro 0.
+  0,601 (errore sandwich su log r 0,15), κ_tie = 0,299 (0,25) con η (0,605
+  e 0,301 senza: η non li tocca, sono stimati sulle partite arrivate ai
+  supplementari); senza pesi 0,705 e 0,423, con il 90' Poisson del modello
+  della media 0,721 e 0,433. Il calo è nei dati: supplementari finiti ai
+  rigori 0,36–0,41 in S1–S6, 0,27 in S10–S12. Tenerli fissi è
+  un'approssimazione più grossa di quanto sembrasse, ma i cursori della forma
+  li toccano poco: con le medie esatte la probabilità di parità al 90' quasi
+  non dipende dalla forma (pareggi S12: 119,7 a fedeltà 1, 122,3 Poisson).
+  Quello che muove supplementari e rigori è η. Sulle 1127 partite a
+  eliminazione dello storico (osservati 304 supplementari, 100 rigori):
+  fedeltà 1 295,2 e 86,2; η a 0,5 248,5 e 72,6; η a 0 206,2 e 60,2; forma
+  Poisson con η 309,0 e 89,8. In S10–S12 (82 e 22): 77,4 e 24,0 a fedeltà 1,
+  54,4 e 16,8 con η a 0. Quota rigori/supplementari circa 0,29 in ogni
+  posizione (osservata 0,33; 0,31 contro 0,27 in S10–S12).
+- **Parità cercate nelle eliminazioni (η).** Senza termine di contesto il
+  modello prevede troppo pochi supplementari, in ogni posizione dei cursori:
+  215 contro 304 osservati sullo storico, 56,6 contro 82 in S10–S12. Parità
+  al 90' (o totale pari al ritorno) previste contro osservate: fase a punti
+  1062,6 / 1130 (z +2,3), gara secca 164,0 / 221 (z +5,0), ritorno 50,6 / 83
+  (z +4,9); osservati sopra i previsti in 19 delle 20 fasi più numerose. È una
+  firma d'autore (10.13), involontaria secondo Simone, che la giudica
+  eccessiva ("sono stato troppo generoso"): ci si aspetta che il cursore
+  venga messo sotto la stima.
+  - Perché ψ non lo cattura: le eliminazioni sono il 16% delle partite, e un
+    eccesso del 35% al loro interno vale meno del 6% sul totale. Non è solo
+    diluizione, però: senza η l'eccesso **filtrava nella forma comune** (pareggi
+    della fase a punti in S7–S12 sovrastimati, 518 contro 555,6, z −1,8; con η
+    529, z −0,5; ψ_|1| da −0,097 a −0,029). η è un termine di contesto, non
+    una correzione di ψ, e i due non sono in conflitto.
+  - Distribuzione completa dello scarto prima di stimare (|x − y − d|,
+    osservati / previsti senza η): nessuna polarizzazione. In gara secca
+    l'eccesso sullo 0 (221 / 164) è compensato dal deficit sull'1 (181 / 254,
+    z −5,6), con scarti larghi esatti (≥ 4: 34 / 33,9) e nessun eccesso di
+    vittorie larghe del favorito (≥ +3: z −0,3 / +1,3 / +0,2 per livello): è
+    un trasferimento 1 → 0. Nei ritorni l'eccesso sullo 0 (83 / 50,6) va con un
+    **deficit** di totali decisi di 4 o più (36 / 61, z −4,4): i ritorni sono
+    tenuti vicini al totale pari.
+  - Specificazioni confrontate fuori campione (protocollo delle altre scelte:
+    bersagli S10–S12, h = 2, log-score del 90'; somme di differenze appaiate
+    per partita contro nessun η): η comune +6,0 (t 2,05); separato gara secca /
+    ritorno +5,8 (η 0,505 e 0,525); per profondità del turno su tre livelli
+    +6,3 (primi turni 0,558, ottavi 0,724, dai quarti 0,327), su due +5,7.
+    Le varianti sono indistinguibili fra loro (|differenza| ≤ 0,5, t < 0,7):
+    **η comune per parsimonia**. Il gradiente grezzo 35% / 64% fra gara secca e
+    ritorno non sopravvive alla stima (stesso η, la differenza viene dalle
+    probabilità di base diverse); la profondità non ha il gradiente che Simone
+    ricordava ("dagli ottavi, soprattutto dai quarti"), dai quarti è anzi il
+    livello più basso.
+  - Valore a fedeltà 1: η = 0,528 (0,109), rapporto di quote 1,70 sulla cella
+    che manda ai supplementari, z 4,8. Unico coefficiente di cui si riporta
+    l'errore: è un parametro solo, con lettura diretta.
+  - **A η = 0 il simulatore non ignora che le eliminazioni sono combattute.**
+    Le squadre che si affrontano nei turni a eliminazione sono più vicine
+    (|λ_c − λ_t| medio 0,78 nelle gare secche contro 1,00 nella fase a punti),
+    quindi già a η = 0 la parità al 90' è più probabile (0,197 contro 0,180).
+    η misura solo l'eccesso oltre quello che le forze spiegano (osservato
+    0,279).
+  - Residui con η comune (storico, osservati / previsti per |x − y − d|): gara
+    secca 0: 221 / 220,8, 1: 181 / 222,3 (z −3,3), 2: 243 / 210,1 (z +2,7);
+    ritorno 0: 83 / 70,9 (z +1,7), ≥ 4: 36 / 62,7 (z −4,6). η sposta la massa
+    proporzionalmente, mentre i dati la tolgono dall'1: la metà "1 → 0" del
+    fenomeno resta. **Limiti noti, non corretti (deciso)**, con la traduzione
+    in partite per stagione: statisticamente chiari, praticamente piccoli,
+    quindi non valgono parametri.
+    - Gare secche, scarto 1 sottostimato e scarto 2 sovrastimato: 181 contro
+      222,3 e 243 contro 210,1 su 12 stagioni, cioè circa 3,4 partite a
+      stagione spostate dall'1 al 2 (4,3 in S7–S12, su circa 66 gare secche a
+      stagione). Un secondo termine sullo scarto 1 nelle gare secche (−0,455,
+      errore 0,149) li toglie e guadagna +3,6 fuori campione (t 1,44), ma
+      scelto su S10–S11 perde su S12 (−0,8), fallendo il controllo pulito, e
+      con esso η comune scende a 0,339 e il residuo dei ritorni sullo 0 sale a
+      z +2,8: servirebbero di nuovo η separati, un parametro che ne chiede altri
+      due.
+    - Ritorni lontani dal totale pari: totali decisi di 4 o più 36 contro 62,7,
+      circa 2,2 qualificazioni larghe in meno a stagione (2,1 in S7–S12, su 28
+      ritorni a stagione). Il termine dedicato vale −0,58 con errore 0,47 e
+      nessun guadagno fuori campione.
+  - Riconciliazione con il residuo del favorito (10.12: +0,25, z 2,0 nel
+    quintile alto del divario nelle eliminazioni dirette): non contraddice gli
+    scarti larghi "esatti" delle gare secche. Il primo è condizionato a un
+    divario di forza grande, il secondo è marginale su tutti i divari; le
+    eliminazioni accoppiano per lo più squadre simili, quindi i pochi casi
+    molto squilibrati non spostano la distribuzione marginale. Due sezioni
+    diverse dei dati, entrambe vere.
+  - Lezione di metodo (10.11): il gradiente grezzo 6% / 35% / 64% (fase a
+    punti / gara secca / ritorno) sembrava descrivere un meccanismo, ma era un
+    artefatto di baseline: eccessi relativi su probabilità di partenza
+    diverse, che un parametro solo produce da sé. Gli eccessi relativi si
+    confrontano dopo la stima, non prima.
+  - Rigori: 86 previsti contro 100 osservati a fedeltà 1, dentro il rumore
+    (con 100 eventi l'incertezza è circa 10). È la quantità da guardare nella
+    validazione del motore, dove molte stagioni simulate la risolvono.
+  - Interfaccia: la distribuzione riceve il contesto (`congiunta.Contesto`:
+    tipo, profondità, d). Nei ritorni d dipende dall'andata, quindi il motore
+    simula l'andata, calcola d e poi il ritorno; il pannello calcola
+    P(supplementari) di un ritorno con andata da simulare come
+    Σ_k P_and(k) P_rit(k | d = k).

@@ -15,6 +15,12 @@ Parametri (struttura scelta fuori campione su S10–S12, spec 10.14):
   (il termine lineare c·d è assorbito da (a*, b*)); parametri ψ_|1|,
   ψ_{+2}, ψ_{+3}, ψ_{≥+4}, ψ_{−2}, ψ_{−3}, ψ_{≤−4}.
 
+- contesto del turno (`Contesto`: tipo, profondità e d per partita): η sulle
+  celle che mandano ai supplementari (x − y = d) nelle partite a eliminazione,
+  un solo η per gare secche e ritorni (`CONTESTO_SCELTO`). La distribuzione
+  di una partita dipende dalle due medie e dal contesto: il motore passa d del
+  ritorno dopo aver simulato l'andata.
+
 Inversione: Newton 2-D su (log a*, log b*), con jacobiano la covarianza di
 (x, y) (famiglia esponenziale); parte dalle inverse 1-D dei pesi sui
 conteggi, esatte quando ψ = 0.
@@ -35,14 +41,14 @@ all'ultima. È l'oggetto salvato con la stima (`FedeltaPiena.to_dict`).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 import numpy as np
 
 from src.simulazione.distribuzione import Famiglia, Forma
 
-VERSIONE_FORMA = "congiunta-1"
+VERSIONE_FORMA = "congiunta-2"   # congiunta-1: senza termini di contesto (stima 3)
 K_SCELTO, M_SCELTO, H_SCELTA = 5, 4, 2.0
 # Supporto per lato nella stima: massa massima sul bordo 3·10⁻⁴ a λ = 5,7,
 # Δloglik 5·10⁻⁴ e Δparametri < 10⁻⁵ contro 20. Il motore può usarne uno più largo.
@@ -63,6 +69,81 @@ def stagioni_effettive(stagioni: np.ndarray, w: np.ndarray) -> float:
     return float(w.sum() ** 2 / (w ** 2).sum() / n_per_stagione)
 
 
+# ── Contesto del turno ───────────────────────────────────────────────────────
+
+NESSUNO, GARA_SECCA, RITORNO = 0, 1, 2
+
+
+@dataclass(frozen=True)
+class Contesto:
+    """Contesto del turno, per partita: è l'informazione che la distribuzione
+    riceve oltre alle due medie.
+    - tipo: 0 niente supplementari (fase a punti, andata), 1 gara secca, 2 ritorno;
+    - livello: profondità del turno, −1 fuori dalle eliminazioni, 0 primi turni,
+      play off e playout, 1 ottavi, 2 dai quarti (`dati.profondita_turno`);
+    - d: si va ai supplementari se x − y = d (gara secca 0; ritorno u − v, con
+      u i gol in andata di chi al ritorno gioca in trasferta)."""
+    tipo: np.ndarray
+    livello: np.ndarray
+    d: np.ndarray
+
+    def __post_init__(self):
+        for k in ("tipo", "livello", "d"):
+            object.__setattr__(self, k, np.asarray(getattr(self, k), int))
+
+    @property
+    def n(self) -> int:
+        return len(self.tipo)
+
+    @staticmethod
+    def nessuno(n: int) -> "Contesto":
+        return Contesto(np.zeros(n, int), -np.ones(n, int), np.zeros(n, int))
+
+    @staticmethod
+    def eliminazione(n: int, tipo: int = GARA_SECCA, livello: int = 0, d=0) -> "Contesto":
+        return Contesto(np.full(n, tipo), np.full(n, livello), np.broadcast_to(np.asarray(d, int), (n,)).copy())
+
+    def sotto(self, m: np.ndarray) -> "Contesto":
+        return Contesto(self.tipo[m], self.livello[m], self.d[m])
+
+    @staticmethod
+    def dallo_storico(storico) -> "Contesto":
+        from src.simulazione.dati import contesti_supplementari, profondita_turno
+        ctx = contesti_supplementari(storico)
+        tipo, liv, d = [], [], []
+        for p in storico.partite:
+            v = ctx[p.indice]
+            tipo.append(NESSUNO if v is None else (RITORNO if "Ritorno" in p.giornata else GARA_SECCA))
+            liv.append(profondita_turno(p.competizione, p.giornata) if v is not None or "Andata" in p.giornata else -1)
+            d.append(0 if v is None else v)
+        return Contesto(np.array(tipo), np.array(liv), np.array(d))
+
+
+@dataclass(frozen=True)
+class TermineContesto:
+    """Peso η sulle celle con x − y − d ∈ `offset`, nelle partite il cui tipo e
+    livello sono elencati. Con offset (0,) è la cella che manda ai supplementari."""
+    nome: str
+    tipi: tuple = (GARA_SECCA, RITORNO)
+    livelli: tuple = (0, 1, 2)
+    offset: tuple = (0,)
+
+    def membri(self, ctx: Contesto) -> np.ndarray:
+        return np.isin(ctx.tipo, self.tipi) & np.isin(ctx.livello, self.livelli)
+
+    def to_dict(self) -> dict:
+        return {"nome": self.nome, "tipi": list(self.tipi), "livelli": list(self.livelli), "offset": list(self.offset)}
+
+    @staticmethod
+    def da_dict(d: dict) -> "TermineContesto":
+        return TermineContesto(d["nome"], tuple(d["tipi"]), tuple(d["livelli"]), tuple(d["offset"]))
+
+
+# Scelta fuori campione (spec 10.14): un solo η per tutte le eliminazioni.
+# Separare gara secca e ritorno o la profondità del turno non guadagna nulla.
+CONTESTO_SCELTO = (TermineContesto("eliminazioni"),)
+
+
 # ── Struttura ────────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -72,19 +153,38 @@ class Struttura:
     segno: bool = True
     lati: bool = True
     Y: int = Y_STIMA
+    contesto: tuple = ()
 
     def con_supporto(self, Y: int) -> "Struttura":
-        return Struttura(self.K, self.M, self.segno, self.lati, Y)
+        return replace(self, Y=Y)
 
     @property
     def n_conteggi(self) -> int:
         return (self.K - 1) * (2 if self.lati else 1)
 
     @property
-    def p(self) -> int:
+    def n_forma(self) -> int:
+        """Parametri della forma comune a tutte le partite (γ e ψ)."""
         return self.n_conteggi + (2 * self.M - 1 if self.segno else self.M)
 
+    @property
+    def p(self) -> int:
+        return self.n_forma + len(self.contesto)
+
+    def celle_contesto(self, ctx: Contesto) -> np.ndarray:
+        """(q, n, Y·Y): per ciascun termine di contesto, l'indicatore delle celle
+        su cui agisce η in ciascuna partita (zero fuori dai membri)."""
+        D = (self.X - self.Z).astype(int)
+        out = np.zeros((len(self.contesto), ctx.n, self.Y * self.Y))
+        for k, t in enumerate(self.contesto):
+            m = t.membri(ctx)
+            out[k, m] = np.isin(D[None, :] - ctx.d[m][:, None], t.offset)
+        return out
+
     def nomi(self) -> list[str]:
+        return self._nomi_forma() + [f"eta_{t.nome}" for t in self.contesto]
+
+    def _nomi_forma(self) -> list[str]:
         g = [f"gamma_{j}" for j in range(2, self.K + 1)]
         conteggi = ([f"{n}_casa" for n in g] + [f"{n}_trasf" for n in g]) if self.lati else g
         if self.segno:
@@ -146,6 +246,9 @@ class Struttura:
         return np.hstack([self.BF, self.BG])
 
 
+STRUTTURA_SCELTA = Struttura(contesto=CONTESTO_SCELTO)
+
+
 # ── Modello ──────────────────────────────────────────────────────────────────
 
 class InversioneNonConverge(RuntimeError):
@@ -174,14 +277,20 @@ class ModelloCongiunto:
 
     @property
     def scarto(self) -> np.ndarray:
-        return self.parametri[self.struttura.n_conteggi:]
+        return self.parametri[self.struttura.n_conteggi:self.struttura.n_forma]
 
-    def con_cursori(self, t_conteggi: float, t_scarto: float) -> "ModelloCongiunto":
-        """Cursori della distribuzione (spec 10.14): 0 = Poisson, 1 = stima."""
-        for t in (t_conteggi, t_scarto):
+    @property
+    def eta(self) -> np.ndarray:
+        return self.parametri[self.struttura.n_forma:]
+
+    def con_cursori(self, t_conteggi: float, t_scarto: float, t_eliminazioni: float = 1.0) -> "ModelloCongiunto":
+        """Cursori della distribuzione (spec 10.14): 0 = Poisson / nessun eccesso
+        di parità nelle eliminazioni, 1 = stima."""
+        for t in (t_conteggi, t_scarto, t_eliminazioni):
             if not 0.0 <= t <= 1.0:
                 raise ValueError("i cursori stanno in [0, 1]")
-        return ModelloCongiunto(self.struttura, np.concatenate([t_conteggi * self.conteggi, t_scarto * self.scarto]))
+        return ModelloCongiunto(self.struttura, np.concatenate(
+            [t_conteggi * self.conteggi, t_scarto * self.scarto, t_eliminazioni * self.eta]))
 
     def con_supporto(self, Y: int) -> "ModelloCongiunto":
         return ModelloCongiunto(self.struttura.con_supporto(Y), self.parametri)
@@ -193,17 +302,21 @@ class ModelloCongiunto:
         fc = Fp.famiglia(g[:k])
         return (fc, Fp.famiglia(g[k:])) if self.struttura.lati else (fc, fc)
 
-    def inverti(self, lc: np.ndarray, lt: np.ndarray, tol: float = 1e-11, max_it: int = 30):
-        """Probabilità per cella (n, Y·Y) con E[x] = λ_c, E[y] = λ_t, e iterazioni."""
+    def inverti(self, lc: np.ndarray, lt: np.ndarray, contesto: Contesto | None = None,
+                tol: float = 1e-11, max_it: int = 30):
+        """Probabilità per cella (n, Y·Y) con E[x] = λ_c, E[y] = λ_t, e iterazioni.
+        Senza `contesto` le partite sono fuori dalle eliminazioni (η non agisce)."""
         s = self.struttura
         lc, lt = np.asarray(lc, float), np.asarray(lt, float)
-        base = s.base0 + s.B @ self.parametri
+        base = (s.base0 + s.B @ self.parametri[:s.n_forma])[None, :]
+        if s.contesto and contesto is not None and np.any(self.eta != 0):
+            base = base + np.tensordot(self.eta, s.celle_contesto(contesto), axes=1)
         fc, ft = self._famiglie_marginali()
         la, lb = fc.loglstar(lc), ft.loglstar(lt)
         X, Z = s.X, s.Z
         err = math.inf
         for it in range(max_it):
-            A = la[:, None] * X[None, :] + lb[:, None] * Z[None, :] + base[None, :]
+            A = la[:, None] * X[None, :] + lb[:, None] * Z[None, :] + base
             A -= A.max(axis=1, keepdims=True)
             P = np.exp(A)
             P /= P.sum(axis=1, keepdims=True)
@@ -220,10 +333,10 @@ class ModelloCongiunto:
             lb = lb - (-sab * ra + saa * rb) / det
         raise InversioneNonConverge(f"inversione 2-D non converge (errore {err:.2e})")
 
-    def tabella(self, lc: np.ndarray, lt: np.ndarray) -> np.ndarray:
+    def tabella(self, lc: np.ndarray, lt: np.ndarray, contesto: Contesto | None = None) -> np.ndarray:
         """p(x, y) per partita, forma (n, Y, Y)."""
         Y = self.struttura.Y
-        return self.inverti(lc, lt)[0].reshape(-1, Y, Y)
+        return self.inverti(lc, lt, contesto)[0].reshape(-1, Y, Y)
 
 
 # ── Supplementari ────────────────────────────────────────────────────────────
@@ -256,10 +369,13 @@ class Osservazioni:
     inc_t: np.ndarray
     Y: int
     offset: np.ndarray = field(default=None)   # per candidato: log p_sup (0 senza supplementari)
+    contesto: Contesto = field(default=None)   # per partita: contesto del turno
 
     def __post_init__(self):
         if self.offset is None:
             self.offset = np.zeros(len(self.cella))
+        if self.contesto is None:
+            self.contesto = Contesto.nessuno(len(self.lc))
 
     @property
     def n(self) -> int:
@@ -281,7 +397,8 @@ class Osservazioni:
         nuovo[m] = np.arange(m.sum())
         k = m[self.proprietario]
         return Osservazioni(self.lc[m], self.lt[m], self.stagione[m], self.cella[k], nuovo[self.proprietario[k]],
-                            self.supplementari[k], self.inc_c[k], self.inc_t[k], self.Y, self.offset[k])
+                            self.supplementari[k], self.inc_c[k], self.inc_t[k], self.Y, self.offset[k],
+                            self.contesto.sotto(m))
 
     def con_offset_supplementari(self, r: float, kappa: float) -> "Osservazioni":
         off = np.zeros(len(self.cella))
@@ -289,11 +406,12 @@ class Osservazioni:
         own = self.proprietario[s]
         off[s] = log_p_supplementari(self.inc_c[s], self.inc_t[s], self.lc[own], self.lt[own], r, kappa)
         return Osservazioni(self.lc, self.lt, self.stagione, self.cella, self.proprietario, self.supplementari,
-                            self.inc_c, self.inc_t, self.Y, off)
+                            self.inc_c, self.inc_t, self.Y, off, self.contesto)
 
 
-def osservazioni(partite, medie, Y: int = Y_STIMA) -> Osservazioni:
-    """`partite`: oggetti Partita; `medie`: (λ_c, λ_t) per partita, dal modello della media."""
+def osservazioni(partite, medie, Y: int = Y_STIMA, contesto: Contesto | None = None) -> Osservazioni:
+    """`partite`: oggetti Partita; `medie`: (λ_c, λ_t) per partita, dal modello della media;
+    `contesto`: contesto del turno (Contesto.dallo_storico), None = nessuna eliminazione."""
     lc, lt, s, cel, own, sup, ic, it = [], [], [], [], [], [], [], []
     for i, (p, (a, b)) in enumerate(zip(partite, medie)):
         r = p.risultato
@@ -306,7 +424,7 @@ def osservazioni(partite, medie, Y: int = Y_STIMA) -> Osservazioni:
             e, f = r.gol_supplementari((x, y)) if giocati else (0, 0)
             ic.append(e); it.append(f)
     return Osservazioni(np.array(lc, float), np.array(lt, float), np.array(s), np.array(cel, int), np.array(own, int),
-                        np.array(sup, bool), np.array(ic, int), np.array(it, int), Y)
+                        np.array(sup, bool), np.array(ic, int), np.array(it, int), Y, None, contesto)
 
 
 # ── Verosimiglianza e stima della forma ──────────────────────────────────────
@@ -324,7 +442,7 @@ def verosimiglianza(modello: ModelloCongiunto, oss: Osservazioni, pesi: np.ndarr
     if s.Y != oss.Y:
         raise ValueError("supporto del modello e delle osservazioni diverso")
     n = oss.n
-    P, _ = modello.inverti(oss.lc, oss.lt)
+    P, _ = modello.inverti(oss.lc, oss.lt, oss.contesto)
     pc = P[oss.proprietario, oss.cella] * np.exp(oss.offset)
     tot = np.bincount(oss.proprietario, weights=pc, minlength=n)
     ll_i = np.log(tot)
@@ -333,7 +451,7 @@ def verosimiglianza(modello: ModelloCongiunto, oss: Osservazioni, pesi: np.ndarr
     if not gradiente:
         return ll, None
     q = pc / tot[oss.proprietario]
-    Bq = np.zeros((n, s.p))
+    Bq = np.zeros((n, s.n_forma))
     np.add.at(Bq, oss.proprietario, q[:, None] * s.B[oss.cella])
     sa = np.bincount(oss.proprietario, weights=q * s.X[oss.cella], minlength=n)
     sb = np.bincount(oss.proprietario, weights=q * s.Z[oss.cella], minlength=n)
@@ -349,6 +467,15 @@ def verosimiglianza(modello: ModelloCongiunto, oss: Osservazioni, pesi: np.ndarr
     ua = (sbb * ra - sab * rb) / det
     ub = (-sab * ra + saa * rb) / det
     contributi = Bq - EB - ua[:, None] * ca - ub[:, None] * cb
+    if s.contesto:
+        # η: statistica per partita C_ik(x, y) = 1[x − y − d_i ∈ offset_k] sui membri
+        extra = []
+        for Ck in s.celle_contesto(oss.contesto):
+            Cq = np.bincount(oss.proprietario, weights=q * Ck[oss.proprietario, oss.cella], minlength=n)
+            PC = P * Ck
+            EC = PC.sum(axis=1)
+            extra.append(Cq - EC - ua * (PC @ s.X - ma * EC) - ub * (PC @ s.Z - mb * EC))
+        contributi = np.hstack([contributi, np.column_stack(extra)])
     if per_partita:
         return ll_i, contributi
     return ll, w @ contributi
@@ -428,7 +555,7 @@ def stima_supplementari(modello: ModelloCongiunto, oss: Osservazioni, pesi: np.n
     """(r, κ_tie) per massima verosimiglianza delle partite con supplementari,
     con la distribuzione al 90' fissata (pesa i candidati delle censurate).
     Restituisce r, κ e la covarianza sandwich di (log r, log κ)."""
-    P, _ = modello.inverti(oss.lc, oss.lt)
+    P, _ = modello.inverti(oss.lc, oss.lt, oss.contesto)
     w = np.ones(oss.n) if pesi is None else np.asarray(pesi, float)
     th = np.array([math.log(r0), math.log(kappa0)])
     h = 1e-4
@@ -471,23 +598,29 @@ def classi_pannello(Y: int) -> dict[str, np.ndarray]:
 
 
 def frequenze_previste(modello: ModelloCongiunto, lc: np.ndarray, lt: np.ndarray,
-                       classi: dict[str, np.ndarray], cov: np.ndarray | None = None) -> dict[str, tuple]:
+                       classi: dict[str, np.ndarray], cov: np.ndarray | None = None,
+                       contesto: Contesto | None = None) -> dict[str, tuple]:
     """Probabilità media per classe sulle partite (λ_c, λ_t) e, con `cov`, il suo
     errore standard per metodo delta. Derivata a medie fissate:
-        ∂p(c)/∂θ_j = p(c) [B_j(c) − E B_j − (s(c) − λ)ᵀ Σ⁻¹ Cov(s, B_j)].
+        ∂p(c)/∂θ_j = p(c) [B_j(c) − E B_j − (s(c) − λ)ᵀ Σ⁻¹ Cov(s, B_j)],
+    con B_j per partita per i termini di contesto η.
     Restituisce {classe: (frequenza, se)} (se = None senza cov)."""
     s = modello.struttura
-    P, _ = modello.inverti(lc, lt)
-    n = len(P)
     lc, lt = np.asarray(lc, float), np.asarray(lt, float)
+    contesto = Contesto.nessuno(len(lc)) if contesto is None else contesto
+    P, _ = modello.inverti(lc, lt, contesto)
     if cov is not None:
-        EB = P @ s.B
+        # statistiche per partita e cella: (n, Y·Y, p), forma comune più η
+        Bt = np.broadcast_to(s.B[None, :, :], (len(P),) + s.B.shape)
+        if s.contesto:
+            Bt = np.concatenate([Bt, np.moveaxis(s.celle_contesto(contesto), 0, 2)], axis=2)
+        EB = np.einsum("nc,ncp->np", P, Bt)
         saa = P @ s.X ** 2 - lc ** 2
         sbb = P @ s.Z ** 2 - lt ** 2
         sab = P @ (s.X * s.Z) - lc * lt
         det = saa * sbb - sab ** 2
-        ca = P @ (s.X[:, None] * s.B) - lc[:, None] * EB
-        cb = P @ (s.Z[:, None] * s.B) - lt[:, None] * EB
+        ca = np.einsum("nc,ncp->np", P * s.X, Bt) - lc[:, None] * EB
+        cb = np.einsum("nc,ncp->np", P * s.Z, Bt) - lt[:, None] * EB
         da = -(sbb[:, None] * ca - sab[:, None] * cb) / det[:, None]   # ∂ log a* / ∂θ
         db = -(-sab[:, None] * ca + saa[:, None] * cb) / det[:, None]
     out = {}
@@ -497,7 +630,7 @@ def frequenze_previste(modello: ModelloCongiunto, lc: np.ndarray, lt: np.ndarray
         f = float(pm.mean())
         se = None
         if cov is not None:
-            J = (P @ (m[:, None] * s.B) - pm[:, None] * EB
+            J = (np.einsum("nc,ncp->np", P * m, Bt) - pm[:, None] * EB
                  + da * (P @ (m * s.X) - pm * lc)[:, None]
                  + db * (P @ (m * s.Z) - pm * lt)[:, None]).mean(axis=0)
             se = float(np.sqrt(J @ cov @ J))
@@ -514,33 +647,43 @@ def p_rigori_dati_supplementari(lc: np.ndarray, lt: np.ndarray, r: float, kappa:
 
 
 def indicatori_eliminazione(modello: ModelloCongiunto, r: float, kappa: float,
-                            lc: np.ndarray, lt: np.ndarray, d: np.ndarray | None = None,
+                            lc: np.ndarray, lt: np.ndarray, contesto: Contesto,
                             andata: tuple[np.ndarray, np.ndarray] | None = None) -> dict:
     """P(supplementari) e P(rigori) per le partite che possono andare ai
     supplementari, nella posizione dei cursori di `modello` (r e κ restano fissi
     alla fedeltà piena: cambia solo la probabilità di arrivarci).
 
-    Gara secca: d = 0. Ritorno con andata giocata: d = u − v (gol in andata di
-    chi al ritorno è in trasferta, meno quelli dell'altra). Ritorno con andata
-    da simulare: `andata` = (λ_c, λ_t) dell'andata; il totale è pari quando
-    x_rit − y_rit = x_and − y_and, con probabilità Σ_k P_and(k) P_rit(k)."""
+    `contesto`: tipo e livello di ciascuna partita, e d (gara secca 0; ritorno
+    con andata giocata u − v). Ritorno con andata da simulare: `andata` =
+    (λ_c, λ_t) dell'andata (d di `contesto` ignorato); il totale è pari quando
+    x_rit − y_rit = x_and − y_and = k, con probabilità Σ_k P_and(k) P_rit(k | d = k):
+    con η la distribuzione del ritorno dipende dall'andata."""
     Y = modello.struttura.Y
-    P = modello.tabella(lc, lt)
-    k = np.arange(-(Y - 1), Y)
-    # distribuzione della differenza (casa − trasferta) per partita
+    lc, lt = np.asarray(lc, float), np.asarray(lt, float)
+    n = len(lc)
     x, y = np.meshgrid(np.arange(Y), np.arange(Y), indexing="ij")
     idx = (x - y + Y - 1).ravel()
-    Dr = np.zeros((len(P), len(k)))
-    np.add.at(Dr.T, idx, P.reshape(len(P), -1).T)
+
+    def differenze(P):
+        """Distribuzione di x − y per partita, (n, 2Y − 1)."""
+        Dd = np.zeros((len(P), 2 * Y - 1))
+        np.add.at(Dd.T, idx, P.reshape(len(P), -1).T)
+        return Dd
+
     if andata is not None:
-        Pa = modello.tabella(*andata)
-        Da = np.zeros_like(Dr)
-        np.add.at(Da.T, idx, Pa.reshape(len(Pa), -1).T)
-        p_sup = (Da * Dr).sum(axis=1)
+        Da = differenze(modello.tabella(*andata, Contesto.nessuno(n)))   # l'andata non va ai supplementari
+        p_sup = np.zeros(n)
+        for k in range(-(Y - 1), Y):
+            w = Da[:, k + Y - 1]
+            if w.max() < 1e-15:
+                continue
+            Pr = modello.tabella(lc, lt, Contesto(contesto.tipo, contesto.livello, np.full(n, k)))
+            p_sup += w * differenze(Pr)[:, k + Y - 1]
     else:
-        d = np.zeros(len(P), int) if d is None else np.asarray(d, int)
+        d = contesto.d
+        Dr = differenze(modello.tabella(lc, lt, contesto))
         fuori = np.abs(d) > Y - 1
-        p_sup = np.where(fuori, 0.0, Dr[np.arange(len(P)), np.clip(d + Y - 1, 0, len(k) - 1)])
+        p_sup = np.where(fuori, 0.0, Dr[np.arange(n), np.clip(d + Y - 1, 0, 2 * Y - 2)])
     p_rig = p_sup * p_rigori_dati_supplementari(lc, lt, r, kappa)
     return {"p_supplementari": p_sup, "p_rigori": p_rig,
             "supplementari": float(p_sup.sum()), "rigori": float(p_rig.sum()),
@@ -570,7 +713,8 @@ class FedeltaPiena:
         s = self.modello.struttura
         return {
             "versione": VERSIONE_FORMA,
-            "struttura": {"K": s.K, "M": s.M, "segno": s.segno, "lati": s.lati, "Y_stima": s.Y},
+            "struttura": {"K": s.K, "M": s.M, "segno": s.segno, "lati": s.lati, "Y_stima": s.Y,
+                          "contesto": [t.to_dict() for t in s.contesto]},
             "nomi": s.nomi(),
             "parametri": self.modello.parametri.tolist(),
             "cov_sandwich": self.forma.cov.tolist(),
@@ -586,7 +730,9 @@ class FedeltaPiena:
     @staticmethod
     def modello_da_dict(d: dict) -> ModelloCongiunto:
         st = d["struttura"]
-        s = Struttura(st["K"], st["M"], st["segno"], st["lati"], st["Y_stima"])
+        # congiunta-1 (stima 3) non ha termini di contesto
+        s = Struttura(st["K"], st["M"], st["segno"], st["lati"], st["Y_stima"],
+                      tuple(TermineContesto.da_dict(t) for t in st.get("contesto", [])))
         if s.nomi() != d["nomi"]:
             raise ValueError("nomi dei parametri incompatibili con la struttura")
         return ModelloCongiunto(s, np.array(d["parametri"]))
@@ -595,7 +741,7 @@ class FedeltaPiena:
 def stima_fedelta_piena(oss: Osservazioni, struttura: Struttura | None = None, h: float = H_SCELTA,
                         bersaglio: int | None = None, max_giri: int = 10) -> FedeltaPiena:
     """Forma e supplementari alternati fino a convergenza, con i pesi sulle stagioni."""
-    struttura = struttura or Struttura(Y=oss.Y)
+    struttura = struttura or STRUTTURA_SCELTA.con_supporto(oss.Y)
     T = int(oss.stagione.max()) + 1 if bersaglio is None else bersaglio
     m = oss.stagione < T
     oss = oss.sotto(m)

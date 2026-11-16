@@ -22,9 +22,8 @@ import time
 
 import numpy as np
 
-from src.simulazione.congiunta import (classi_pannello, frequenze_previste, indicatori_eliminazione,
+from src.simulazione.congiunta import (Contesto, classi_pannello, frequenze_previste, indicatori_eliminazione,
                                        osservazioni, stima_fedelta_piena)
-from src.simulazione.dati import contesti_supplementari
 from src.simulazione.dati import carica_json, carica_partite
 from src.simulazione.dinamico import C_ROTAZIONE, FORMA_ROTAZIONE, PENALITA_SCELTA, ROTTURE_FORMATO, stima_dinamica
 from src.simulazione.persistenza import confronta_media, record_stima, righe_forze
@@ -38,24 +37,25 @@ def riassunto_distribuzione(storico, stima, distr) -> None:
     for nome, v in zip(m.struttura.nomi(), m.parametri):
         print(f"  {nome:16s} {v:+.3f}")
     ultima = max(p.stagione for p in storico.partite)
-    partite = [p for p in storico.partite if p.stagione == ultima]
+    sel = np.array([p.stagione == ultima for p in storico.partite])
+    partite = [p for p, s in zip(storico.partite, sel) if s]
+    ctx = Contesto.dallo_storico(storico).sotto(sel)
     lam = np.array([stima.medie_partita(p)[:2] for p in partite])
     n = len(partite)
-    f = frequenze_previste(m, lam[:, 0], lam[:, 1], classi_pannello(m.struttura.Y), distr.forma.cov)
+    f = frequenze_previste(m, lam[:, 0], lam[:, 1], classi_pannello(m.struttura.Y), distr.forma.cov, ctx)
     print(f"frequenze previste sul calendario della S{ultima} ({n} partite), con errore standard:")
     for k, (q, se) in f.items():
         print(f"  {k:22s} {q * n:7.1f} ({se * n:.1f})")
-    ctx = contesti_supplementari(storico)
-    ko = [(p, l) for p, l in zip(partite, lam) if ctx[p.indice] is not None]
-    if ko:
-        d = np.array([ctx[p.indice] for p, _ in ko])
-        lk = np.array([l for _, l in ko])
-        for t in (1.0, 0.0):
-            ind = indicatori_eliminazione(m.con_cursori(t, t), distr.r_et, distr.kappa_tie, lk[:, 0], lk[:, 1], d)
-            print(f"  cursori a {t:g}: supplementari {ind['supplementari']:.1f}, rigori {ind['rigori']:.1f} "
-                  f"su {len(ko)} partite a eliminazione (osservati "
-                  f"{sum(p.risultato.supplementari_giocati for p, _ in ko)} e "
-                  f"{sum(p.risultato.rigori is not None for p, _ in ko)})")
+    ko = ctx.tipo > 0
+    if ko.any():
+        cko = ctx.sotto(ko)
+        sup = sum(p.risultato.supplementari_giocati for p, k in zip(partite, ko) if k)
+        rig = sum(p.risultato.rigori is not None for p, k in zip(partite, ko) if k)
+        for nome, mod in (("fedeltà 1", m), ("tutto Poisson, η = 0", m.con_cursori(0, 0, 0)),
+                          ("fedeltà 1 con η = 0", m.con_cursori(1, 1, 0))):
+            ind = indicatori_eliminazione(mod, distr.r_et, distr.kappa_tie, lam[ko, 0], lam[ko, 1], cko)
+            print(f"  {nome:22s}: supplementari {ind['supplementari']:.1f}, rigori {ind['rigori']:.1f} "
+                  f"su {int(ko.sum())} partite a eliminazione (osservati {sup} e {rig})")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -98,7 +98,8 @@ def main(argv: list[str] | None = None) -> int:
           f"scala {stima.penalita.s}, scale effettive {stima.scale_effettive()}, "
           f"tetto rotazione {stima.tetto_rotazione:.3f}, gdl {stima.gdl_efficaci:.1f}")
     t = time.time()
-    oss = osservazioni(storico.partite, [stima.medie_partita(p)[:2] for p in storico.partite])
+    oss = osservazioni(storico.partite, [stima.medie_partita(p)[:2] for p in storico.partite],
+                       contesto=Contesto.dallo_storico(storico))
     distr = stima_fedelta_piena(oss)
     print(f"distribuzione in {time.time() - t:.1f}s: h {distr.h}, bersaglio S{distr.bersaglio}, "
           f"stagioni effettive {distr.stagioni_effettive:.2f}, giri {distr.giri}, "

@@ -264,6 +264,20 @@ def fase_a_punti(giornata: str) -> bool:
     return "Giornata" in giornata or "Girone" in giornata
 
 
+def profondita_turno(competizione: str, giornata: str) -> int:
+    """Profondità del turno a eliminazione (spec 10.14), come la descrive
+    l'autore ("dagli ottavi in poi, e soprattutto dai quarti"):
+    0 primi turni, play off e playout; 1 ottavi; 2 quarti, semifinali, finali
+    (comprese Final Four e Supercoppa). Andata e ritorno hanno la stessa."""
+    if "Ottavi" in giornata:
+        return 1
+    if giornata.startswith("Playout"):
+        return 0
+    if re.search(r"Quarti|Semifinal|Finale|Final Four|SuperCup", giornata):
+        return 2
+    return 0
+
+
 COMPETIZIONE_ROTAZIONE = "galactic champions cup"
 FASE_ROTAZIONE = "Fase 1 - Girone"
 

@@ -17,7 +17,7 @@ from src.db import (StimaSenzaDistribuzione, _attiva_stima, _ensure_forze_tables
                     stima_corrente, stime_modello)
 from src.simulazione.dati import VERSIONE_PARSER
 from src.simulazione.dinamico import C_ROTAZIONE, FORMA_ROTAZIONE, PENALITA_SCELTA, ROTTURE_FORMATO, stima_dinamica
-from src.simulazione.congiunta import (FedeltaPiena, Struttura, osservazioni, stima_forma,
+from src.simulazione.congiunta import (STRUTTURA_SCELTA, Contesto, FedeltaPiena, osservazioni, stima_forma,
                                        stima_supplementari)
 from src.simulazione.persistenza import (DistribuzioneAssente, bytes_in_matrice, confronta_media, configurazione,
                                          distribuzione_corrente, distribuzione_da_record, matrice_in_bytes,
@@ -54,9 +54,10 @@ def test_provenienza(stima):
 @pytest.fixture(scope="module")
 def distribuzione(stima, storico):
     """Fedeltà piena ridotta (S12 sola, senza pesi) per provare il salvataggio in fretta."""
-    o = osservazioni(storico.partite, [stima.medie_partita(p)[:2] for p in storico.partite])
+    o = osservazioni(storico.partite, [stima.medie_partita(p)[:2] for p in storico.partite],
+                     contesto=Contesto.dallo_storico(storico))
     o = o.sotto(o.stagione == 12)
-    forma = stima_forma(Struttura(), o)
+    forma = stima_forma(STRUTTURA_SCELTA, o)
     r, k, cov = stima_supplementari(forma.modello, o)
     return FedeltaPiena(forma, r, k, cov, h=2.0, bersaglio=13, stagioni_effettive=1.0, n_partite=o.n, giri=1)
 
@@ -69,11 +70,14 @@ def rec(stima, distribuzione):
 def test_distribuzione_nel_record(stima, distribuzione):
     rec = record_stima(stima, distribuzione)
     d = distribuzione_da_record(rec)
-    assert d["versione"] == "congiunta-1" and d["pesi_stagioni"] == {"h": 2.0, "bersaglio": 13, "stagioni_effettive": 1.0}
+    assert d["versione"] == "congiunta-2" and d["pesi_stagioni"] == {"h": 2.0, "bersaglio": 13, "stagioni_effettive": 1.0}
     assert d["supplementari"]["kappa_tie"] == distribuzione.kappa_tie
     m = modello_distribuzione(rec)
     lc, lt = np.array([2.1, 0.9]), np.array([1.0, 1.7])
     assert np.allclose(m.tabella(lc, lt), distribuzione.modello.tabella(lc, lt), atol=1e-14)
+    rit = Contesto.eliminazione(2, tipo=2, livello=1, d=[0, -1])
+    assert m.struttura.contesto == STRUTTURA_SCELTA.contesto and m.eta[0] > 0
+    assert np.allclose(m.tabella(lc, lt, rit), distribuzione.modello.tabella(lc, lt, rit), atol=1e-14)
     # record senza distribuzione (stime 1 e 2): chiave assente o nulla
     assert modello_distribuzione(record_stima(stima)) is None
     vecchio = dict(rec, configurazione=json.dumps({k: v for k, v in json.loads(rec["configurazione"]).items()
