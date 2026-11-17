@@ -3,6 +3,7 @@ Connessione PostgreSQL e helper per salvataggio/lettura partite.
 """
 import json
 import os
+import weakref
 from sqlalchemy import (
     CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, MetaData,
     PrimaryKeyConstraint, Table, Text, bindparam, create_engine, func, insert, text,
@@ -26,18 +27,72 @@ def get_engine() -> Engine:
     return _engine
 
 
-def salva_partite(df_partite: pd.DataFrame, stagione: int) -> int:
+# ── Origine del risultato (spec 10.15, migration 006) ───────────────────────
+# manuale: scritto a mano (anche il calendario con risultato ancora vuoto);
+# motore: generato dal simulatore; simulata_corretta: generato e poi corretto a
+# mano. La stima legge solo 'manuale' (leggi_partite_per_stima). Nessun valore
+# predefinito: ogni percorso di scrittura dichiara l'origine.
+MANUALE, MOTORE, SIMULATA_CORRETTA = "manuale", "motore", "simulata_corretta"
+ORIGINI = (MANUALE, MOTORE, SIMULATA_CORRETTA)
+_origine_verificata: "weakref.WeakSet" = weakref.WeakSet()   # engine già verificati
+
+
+class OrigineNonDichiarata(ValueError):
+    """Partite scritte senza dichiarare l'origine, o con un valore non ammesso."""
+
+
+def _ensure_origine(conn) -> None:
+    """Colonna `origine` su `partite`, come la migration 006 (idempotente)."""
+    if conn.engine in _origine_verificata:
+        return
+    from sqlalchemy import inspect
+    colonne = {c["name"] for c in inspect(conn).get_columns("partite")}
+    if "origine" not in colonne:
+        conn.execute(text("ALTER TABLE partite ADD COLUMN origine TEXT"))
+        conn.execute(text("UPDATE partite SET origine = 'manuale' WHERE origine IS NULL"))
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("ALTER TABLE partite ALTER COLUMN origine SET NOT NULL"))
+            conn.execute(text(
+                "ALTER TABLE partite ADD CONSTRAINT ck_partite_origine "
+                "CHECK (origine IN ('manuale', 'motore', 'simulata_corretta'))"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_partite_origine ON partite (origine)"))
+    _origine_verificata.add(conn.engine)
+
+
+def _dichiara_origine(df: pd.DataFrame, origine: str | None) -> pd.DataFrame:
+    """Colonna origine per righe da inserire: dal file (export che la contiene)
+    oppure dichiarata dal chiamante; mai un valore predefinito."""
+    df = df.copy()
+    if "origine" in df.columns:
+        if df["origine"].isna().any():
+            raise OrigineNonDichiarata("righe con origine vuota")
+        if origine is not None and set(df["origine"]) != {origine}:
+            raise OrigineNonDichiarata("origine dichiarata diversa da quella delle righe")
+    elif origine is None:
+        raise OrigineNonDichiarata("partite senza origine: dichiarare 'manuale', 'motore' o 'simulata_corretta'")
+    else:
+        df["origine"] = origine
+    fuori = set(df["origine"]) - set(ORIGINI)
+    if fuori:
+        raise OrigineNonDichiarata(f"origine non ammessa: {sorted(map(str, fuori))}")
+    return df
+
+
+def salva_partite(df_partite: pd.DataFrame, stagione: int, origine: str | None = None) -> int:
     """
     Salva il DataFrame partite nella tabella `partite` aggiungendo la colonna
     stagione. Se esistono già righe per quella stagione, vengono prima
     eliminate (idempotente per ri-importazione).
+
+    `origine`: dichiarata dal chiamante se le righe non hanno la colonna
+    (OrigineNonDichiarata se manca in entrambi: nessun predefinito).
 
     Restituisce il numero di righe inserite.
     """
     if df_partite.empty:
         return 0
 
-    df = df_partite.copy()
+    df = _dichiara_origine(df_partite, origine)
     df["stagione"] = stagione
 
     # giornata può essere Categorical → converto a stringa per il DB
@@ -46,6 +101,7 @@ def salva_partite(df_partite: pd.DataFrame, stagione: int) -> int:
 
     engine = get_engine()
     with engine.begin() as conn:
+        _ensure_origine(conn)
         conn.execute(text("DELETE FROM partite WHERE stagione = :s"), {"s": stagione})
         df.to_sql("partite", conn, if_exists="append", index=False)
     return len(df)
@@ -60,6 +116,8 @@ def leggi_partite(stagione: int | None = None) -> pd.DataFrame:
     """
     from src.estrattore import GIORNATE_ORDER
     engine = get_engine()
+    with engine.begin() as conn:
+        _ensure_origine(conn)
     if stagione is None:
         df = pd.read_sql("SELECT * FROM partite", engine)
     else:
@@ -80,6 +138,16 @@ def leggi_partite(stagione: int | None = None) -> pd.DataFrame:
         df["giornata"] = df["giornata"].astype(str)
 
     return df
+
+
+def leggi_partite_per_stima() -> pd.DataFrame:
+    """Le sole partite scritte a mano: è il dataset della stima (spec 10.15).
+    Le generate dal motore e le generate poi corrette restano fuori, altrimenti
+    una ri-stima imparerebbe dai propri output."""
+    engine = get_engine()
+    with engine.begin() as conn:
+        _ensure_origine(conn)
+        return pd.read_sql(text("SELECT * FROM partite WHERE origine = :o"), conn, params={"o": MANUALE})
 
 
 def stagioni_presenti() -> list[int]:
@@ -103,7 +171,11 @@ def sostituisci_partite_competizione(
     if not righe:
         return 0
 
-    df = pd.DataFrame(righe)
+    # Calendario generato dall'app: risultati vuoti, da scrivere a mano (o da
+    # simulare: scrivi_risultati_motore li segna 'motore').
+    df = _dichiara_origine(pd.DataFrame(righe), MANUALE)
+    if "risultato" in df.columns and (df["risultato"].fillna("").astype(str).str.strip() != "").any():
+        raise OrigineNonDichiarata("il calendario generato deve avere risultati vuoti")
     df["stagione"] = stagione
 
     del_stmt = text(
@@ -113,20 +185,45 @@ def sostituisci_partite_competizione(
 
     engine = get_engine()
     with engine.begin() as conn:
+        _ensure_origine(conn)
         conn.execute(del_stmt, {"s": stagione, "c": competizione, "g": giornate})
         df.to_sql("partite", conn, if_exists="append", index=False)
     return len(df)
 
 
 def aggiorna_risultato(partita_id: int, risultato: str) -> bool:
-    """Aggiorna il risultato di una singola partita. True se ha modificato una riga."""
+    """Aggiorna a mano il risultato di una singola partita. True se ha
+    modificato una riga. Origine: un risultato del motore corretto a mano
+    diventa 'simulata_corretta' (resta fuori dalla stima); altrimenti
+    'manuale'. Lo stesso testo di prima non cambia l'origine."""
     engine = get_engine()
     with engine.begin() as conn:
+        _ensure_origine(conn)
         res = conn.execute(
-            text("UPDATE partite SET risultato = :r WHERE id = :id"),
+            text("UPDATE partite SET "
+                 "  origine = CASE WHEN risultato = :r THEN origine "
+                 "                 WHEN origine IN ('motore', 'simulata_corretta') THEN 'simulata_corretta' "
+                 "                 ELSE 'manuale' END, "
+                 "  risultato = :r "
+                 "WHERE id = :id"),
             {"r": risultato, "id": partita_id},
         )
     return res.rowcount > 0
+
+
+def scrivi_risultati_motore(risultati: dict[int, str]) -> int:
+    """Risultati generati dal motore (id riga → testo): origine 'motore'.
+    Unico percorso con cui il motore scrive nel DB."""
+    if not risultati:
+        return 0
+    engine = get_engine()
+    with engine.begin() as conn:
+        _ensure_origine(conn)
+        res = conn.execute(
+            text("UPDATE partite SET risultato = :r, origine = 'motore' WHERE id = :id"),
+            [{"r": r, "id": i} for i, r in risultati.items()],
+        )
+    return res.rowcount
 
 
 def info_partite(ids: list[int]) -> list[dict]:
@@ -176,13 +273,15 @@ def sostituisci_squadra_partita(partita_id: int, vecchia: str, nuova: str) -> bo
     True se ha modificato una riga."""
     engine = get_engine()
     with engine.begin() as conn:
+        _ensure_origine(conn)
         res = conn.execute(
             text(
                 "UPDATE partite SET "
                 "  squadra_casa = CASE WHEN squadra_casa = :vecchia THEN :nuova ELSE squadra_casa END, "
                 "  squadra_trasferta = CASE WHEN squadra_trasferta = :vecchia THEN :nuova ELSE squadra_trasferta END, "
                 "  campo = CASE WHEN campo = :vecchia THEN :nuova ELSE campo END, "
-                "  risultato = '' "
+                "  risultato = '', "
+                "  origine = 'manuale' "   # risultato azzerato: torna slot del calendario
                 "WHERE id = :id"
             ),
             {"vecchia": vecchia, "nuova": nuova, "id": partita_id},

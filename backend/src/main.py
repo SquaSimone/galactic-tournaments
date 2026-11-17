@@ -26,6 +26,8 @@ from src.db import (
     sostituisci_squadra_partita,
     template_recenti,
     registra_template,
+    OrigineNonDichiarata,
+    _dichiara_origine,
 )
 
 
@@ -224,8 +226,8 @@ async def upload(
         .to_dict()
     )
 
-    # Salva su DB
-    inserite = salva_partite(df_partite, stagione)
+    # Salva su DB: il file Excel di stagione è scritto a mano
+    inserite = salva_partite(df_partite, stagione, origine="manuale")
 
     return {
         "stagione": stagione,
@@ -503,6 +505,9 @@ class ImportPartiteRequest(BaseModel):
     tipo: Optional[str] = None
     versione: Optional[int] = None
     stagioni: Optional[list] = None
+    # Origine dei risultati per file senza la colonna `origine` (export precedenti
+    # alla migration 006): va dichiarata, nessun valore predefinito (spec 10.15).
+    origine: Optional[str] = None
 
 
 def _export_payload(df) -> dict:
@@ -544,9 +549,26 @@ def import_partite(payload: ImportPartiteRequest):
     if not per_stagione:
         raise HTTPException(400, "Le partite del file non hanno il campo 'stagione'.")
 
-    totale = 0
+    # Origine: dal file (export con la colonna) oppure dichiarata nella richiesta.
+    # Mai un predefinito: simulare, esportare, ritoccare e reimportare non deve
+    # far rientrare le partite simulate come manuali.
+    con_origine = [("origine" in r and r["origine"] not in (None, "")) for r in partite]
+    if not all(con_origine):
+        if any(con_origine):
+            raise HTTPException(400, "Alcune partite del file hanno l'origine e altre no.")
+        if payload.origine is None:
+            raise HTTPException(
+                400, "Il file non indica l'origine dei risultati: dichiarare 'manuale', 'motore' "
+                     "o 'simulata_corretta' (campo 'origine' della richiesta).")
+    df_per_stagione = {}
     for s, righe in per_stagione.items():
         df = pd.DataFrame(righe).drop(columns=["id", "stagione"], errors="ignore")
+        try:
+            df_per_stagione[s] = _dichiara_origine(df, None if all(con_origine) else payload.origine)
+        except OrigineNonDichiarata as e:
+            raise HTTPException(400, str(e))
+    totale = 0
+    for s, df in df_per_stagione.items():
         totale += salva_partite(df, s)  # cancella e reinserisce la stagione
     return {"stagioni": sorted(per_stagione.keys()), "partite_importate": totale}
 

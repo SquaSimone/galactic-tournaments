@@ -86,8 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         storico = carica_json(args.json)
     else:
-        from src.db import leggi_partite
-        storico = carica_partite(leggi_partite(None).to_dict("records"))
+        from src.db import leggi_partite_per_stima   # solo origine manuale (spec 10.15)
+        storico = carica_partite(leggi_partite_per_stima().to_dict("records"))
     print(f"partite valide: {len(storico.partite)}, scartate: {len(storico.scartate)}")
 
     t = time.time()

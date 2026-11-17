@@ -205,9 +205,9 @@ partite ai rigori li richiedono.
   meccanismo). L'avanzamento nelle coppe non va usato come segnale di forza.
 - Notazione: nelle partite ai rigori il punteggio scritto è a fine
   supplementari, quindi il 90' è censurato (88 partite su 100):
-  candidati (a − j, b − j), j = 0..min(a, b). Il motore scriverà il formato
-  combinato `a-b [c-d] (x-y)` quando ci sono gol nei supplementari e poi i
-  rigori.
+  candidati (a − j, b − j), j = 0..min(a, b). Il motore scrive il formato
+  combinato `a-b [c-d] (x-y)` per ogni partita ai rigori, anche senza gol
+  nei supplementari (10.15).
 
 ### 10.4 Centrocampo (sezione 5)
 
@@ -530,6 +530,13 @@ il test di Pullsar (z S1–4 −2,08).
   dispersione implicata a λ basso è 0,88 contro 0,78 osservata. Limite
   strutturale di un tilt indipendente da λ (a λ basso la massa sta su 0–2 e la
   libertà è assorbita da λ*); non si insegue con pesi dipendenti da λ.
+- **Il 90' delle 88 partite ai rigori senza quadre resta ignoto (deciso, da
+  non riaprire).** Non si completa lo storico nel formato combinato, anche se
+  il motore lo scrive per le partite nuove: un dato mancante, oggi trattato
+  correttamente come osservazione censurata (`candidati_90`), diventerebbe un
+  dato fabbricato con precisione falsa, e il valore verrebbe dal modello
+  stesso, che poi stimerebbe su di esso confermando le proprie supposizioni
+  (10.15).
 
 ### 10.13 Firma d'autore, cursori e preferenze
 
@@ -803,3 +810,151 @@ valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
     simula l'andata, calcola d e poi il ritorno; il pannello calcola
     P(supplementari) di un ritorno con andata da simulare come
     Σ_k P_and(k) P_rit(k | d = k).
+
+### 10.15 Motore: progetto (deliverable 3)
+
+Decisioni confermate da Simone (16–17/11/2026) e controlli fatti prima del
+codice. Il motore è `backend/src/simulazione/motore.py`, modulo puro: riceve
+le partite da simulare con il loro contesto, restituisce le stringhe dei
+risultati; la scrittura nel DB è a parte.
+
+- **Contrassegno delle partite generate.** Colonna `partite.origine`, NOT
+  NULL con vincolo CHECK sui valori ammessi (un errore di battitura non crea
+  una categoria che il filtro della stima non intercetta): 'manuale',
+  'motore', 'simulata_corretta' (generata e poi corretta a mano: esclusa
+  dalla stima come le simulate, perché le correzioni riguarderebbero solo i
+  risultati proposti dal modello che non piacciono; confermato da Simone).
+  Migration 006 più creazione all'avvio (`db._ensure_origine`). Le righe
+  esistenti sono marcate 'manuale' esplicitamente in migration, non lasciate
+  nulle. Nessun valore predefinito: ogni percorso di scrittura dichiara
+  l'origine, con un test per ciascuno.
+  - Upload del file Excel di stagione: 'manuale'.
+  - Calendario generato dall'app (`sostituisci_partite_competizione`):
+    'manuale' con risultato vuoto (rifiutato se non è vuoto); la stima scarta
+    comunque le righe senza risultato.
+  - Correzione a mano (`aggiorna_risultato`): un risultato del motore diventa
+    'simulata_corretta' (e lo resta), gli altri 'manuale'; lo stesso testo di
+    prima non cambia l'origine. Squadra sostituita nel tabellone: risultato
+    azzerato, la riga torna 'manuale'.
+  - Motore: `scrivi_risultati_motore`, unico percorso, 'motore'.
+  - Export JSON: include `origine` (tutte le colonne). Import: l'origine
+    viene dal file; se il file non la indica (export precedenti al simulatore)
+    va dichiarata nella richiesta, e la pagina chiede conferma esplicita
+    ("importare tutte le partite come scritte a mano?"), altrimenti 400. Così
+    simulare, esportare, ritoccare e reimportare non fa rientrare le simulate
+    come manuali.
+  **La lettura per la stima filtra origine = 'manuale'**
+  (`db.leggi_partite_per_stima`; anche `dati.carica_partite` scarta le righe
+  di altra origine prima di calcolare l'impronta, così la stima da un export
+  JSON ha la stessa impronta di quella dal DB): senza il filtro una
+  ri-stima imparerebbe dai propri output e confermerebbe le proprie
+  assunzioni, senza lasciare tracce visibili. Dopo la migration sul DB vero:
+  7082 partite 'manuale' e impronta del dataset di stima uguale a quella
+  della stima 4 (86aae773…).
+- **Regola dei supplementari: una funzione sola**, condivisa da `dati.py` e
+  dal motore (si estrae da `contesti_supplementari` la regola per una
+  partita: fase a punti e andata mai; gara secca d = 0; ritorno d = u − v
+  dall'andata). Confermata da Simone, anche il fatto che non tutte le
+  partite li prevedono.
+- **Distribuzione al 90'.** `distribuzione_corrente(leggi_stima())` e
+  `ModelloCongiunto.con_cursori(t_conteggi, t_scarto, t_eliminazioni)`, con il
+  `Contesto` della partita. λ dal modello della media corrente con i valori
+  manuali di `forze_squadra` dove ci sono (campo neutro, rotazione in
+  Champions); il centrocampo (10.4) entrerà nelle λ nel suo passo, senza
+  cambiare l'interfaccia del motore.
+- **Supporto dimensionato da λ, medie esatte senza condizioni.** Y per
+  partita: il primo dei gradini 16, 24, 32, 48, 64, 96, 128, 192, 255 con
+  massa sul bordo < 10⁻¹⁴ (un gradino su cui la media è irraggiungibile si
+  salta). La coda lineare dei log-pesi continua oltre i 30 gol della forma
+  1-D; fuori dalla griglia 1-D ([0,1; 10]) l'inversione parte dalla
+  condizione di moda e usa passi di Newton limitati a 1 in log (mai attivi
+  nel campo delle stime). Verificato da 0,005 a 40 gol attesi.
+  L'inversione tiene E[x] = λ_c ed E[y] = λ_t esatte sul supporto scelto. Con modifiche plausibili λ resta sotto 5 e il troncamento
+  a 16 è irrilevante; lo si fa perché rende incondizionata l'invariante su
+  cui si reggono i cursori, invece di limitare l'editor. Test a λ estremi
+  (13 e oltre: l'editor delle forze non ha ancora limiti).
+- **Estrazione e determinismo.** Invariante documentato: si estrae x dalla
+  marginale (ordine 0, 1, 2, …) e poi y | x, per inversione della funzione di
+  ripartizione con un uniforme ciascuno. Così allargare il supporto aggiunge
+  celle solo in coda e, a parità di seme, non cambia i punteggi già estratti
+  salvo nelle code. Generatore numpy PCG64 per partita, da
+  `SeedSequence([seme, parole])` con le parole da SHA-256 di identificativi
+  stabili: stagione, competizione, giornata (turno e andata/ritorno), id delle
+  due squadre (mai i nomi, che cambiano con la rinomina). Mai `hash()` di
+  Python (cambia a ogni processo con PYTHONHASHSEED: un test lo verifica in un
+  processo separato), mai l'id della riga o la posizione in una lista. Ogni
+  partita consuma sempre 6 uniformi nello stesso ordine. Simulare una
+  partita, una giornata o la stagione intera dà gli stessi risultati, in
+  qualunque ordine. Nessuna promessa fra versioni diverse di numpy.
+- **Andata e ritorno.** Il motore simula l'andata, ne ricava d e poi il
+  ritorno con quel contesto: la distribuzione del ritorno dipende
+  dall'andata (η, 10.14).
+- **Supplementari.** Incrementi Pois(r λ/3) per lato con le celle in parità
+  × κ_tie, rinormalizzati: esattamente il modello stimato (10.3), con r e
+  κ_tie della distribuzione corrente. Il messaggio del 17/11 indicava la
+  forma alla posizione dei cursori; a 0,35 gol per squadra le due
+  distribuzioni coincidono quasi (la forma agisce dai 2 gol in su), quindi si
+  tiene quella con cui r e κ_tie sono stati stimati. P(4 o più gol nei
+  supplementari) ≈ 0,5%, nello storico zero: la coda sottile descritta da
+  Simone è già quella del modello. Il parametro che conta è κ_tie.
+- **Rigori.** Vincitore con probabilità 0,5 (parametro esposto, non
+  stimato). Punteggio della serie estratto dalle serie dello storico
+  condizionatamente a chi vince (coppia vincente-perdente). Controllo di
+  validità fatto: le 100 serie dello storico sono tutte possibili (si fermano
+  appena decise; a oltranza scarto esattamente 1), nessuna scartata.
+  Distribuzione: 4-2 e 4-3 22 ciascuna, 3-2 17, 5-3 14, 5-4 8, 6-5 5, 3-1 4,
+  9-8 e 7-6 3, 8-7 e 3-0 1. In casa 50 vittorie su 100.
+- **Notazione delle partite generate: forma completa.** `a-b` nei
+  regolamentari; `a-b [c-d]` ai supplementari (a-b a fine supplementari, c-d
+  al 90'); ai rigori sempre `a-b [c-d] (x-y)`, anche senza gol nei
+  supplementari, perché il motore conosce il 90' che ha generato. Nei
+  ritorni, come nello storico, a-b è il punteggio di quella partita a fine
+  supplementari, i gol dei supplementari contano nel totale, i rigori fra
+  tonde. Niente asterisco (nello storico è informativo e usato in 20 partite
+  su 7082). Il formato combinato è già letto da `dati.parse_risultato`,
+  `main._winner_of_match` e `parsePenalties` del frontend (primo punteggio
+  = finale, tonde = rigori). Unico cambiamento al parser: il vincolo "il
+  formato combinato si scrive solo se i supplementari hanno avuto gol"
+  (dalla 10.3) cade, perché il motore scrive `1-1 [1-1] (4-3)`; resta che i
+  gol dei supplementari siano in parità. Lo storico non lo usa, quindi la
+  sua lettura non cambia.
+- **Lo storico non si tocca (deciso, da non riaprire).** Nelle 88 partite ai
+  rigori senza quadre il 90' non è noto: per questo esistono le osservazioni
+  censurate e `candidati_90`. Riempirlo trasformerebbe un dato mancante,
+  trattato correttamente, in un dato fabbricato con precisione falsa, e il
+  valore verrebbe dal modello stesso, che poi stimerebbe su di esso
+  confermando le proprie supposizioni.
+- **Test di andata e ritorno sulle stringhe vere.** Per partite reali dello
+  storico (gara secca, ritorno con e senza supplementari, rigori) il motore
+  riceve lo stesso contesto, e la stringa che produce deve essere letta dalle
+  funzioni esistenti con la stessa convenzione dello storico: stesso
+  vincitore, stesso totale nei ritorni, 90' coerente con la regola dei
+  supplementari.
+- **Validazione del motore** (test in `tests/test_motore.py`, stagioni
+  simulate fuori dai test).
+  - Estrazioni: 10⁵ per tre accoppiamenti (gara secca, fase a punti
+    sbilanciata, ritorno con d = −1) e per i supplementari, χ² con le code
+    accorpate (attese < 5) contro la tabella teorica, soglia z di
+    Wilson–Hilferty < 3,5; medie entro 4 errori Monte Carlo, anche a λ = 13,
+    25, 40 e 0,02.
+  - Rilettura: ogni stringa prodotta si rilegge con `parse_risultato` (finale,
+    90', rigori, candidati), con `_winner_of_match`, `_aggregato_vincitore` e
+    `_winners_by_ordine` dell'app (test nell'immagine), e con la convenzione
+    dei ritorni dello storico: ritorni e gare secche di S10–S12 rigenerati con
+    l'andata reale, chi passa ricalcolato dal totale scritto e dai rigori.
+  - Riproducibilità: stesso seme, stessi risultati per partita, giornata e
+    stagione, in qualunque ordine; semi uguali in un processo con un altro
+    PYTHONHASHSEED.
+  - Stagioni simulate (400 repliche, andate simulate, fedeltà 1 sul campione
+    congelato): supplementari sulle eliminazioni di tutto lo storico 287,0
+    (sd 14,8) contro 304 osservati, z +1,15; in S10–S12 76,5 (7,2) contro 82.
+    Rigori 83,8 (8,4) contro 100, z +1,93; **in S10–S12 23,9 (4,4) contro
+    22**. Lo scarto dei rigori sta nelle stagioni vecchie: κ_tie è stimato con
+    i pesi verso le recenti (0,30 contro 0,42 senza pesi), e la quota di
+    supplementari finiti ai rigori è scesa da 0,36–0,41 a 0,27 (10.14). È la
+    deriva voluta del bersaglio, non un difetto del motore: la questione
+    "86 contro 100" è chiusa. Tabella dei 15 punteggi più comuni su S10–S12
+    (90', partite non ai rigori): Σz² 9,6 contro una nulla calibrata sulle
+    repliche (media 15,1, 95° percentile 24,9), p 0,84. In campione (la
+    fedeltà 1 usa S10–S12), quindi ottimistico: la verifica fuori campione è
+    quella della 10.14 (Σz² 20,2, p 0,22).

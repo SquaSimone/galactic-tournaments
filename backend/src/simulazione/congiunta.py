@@ -46,14 +46,14 @@ from functools import cached_property
 
 import numpy as np
 
-from src.simulazione.distribuzione import Famiglia, Forma
+from src.simulazione.distribuzione import MEDIA_MAX, MEDIA_MIN, Famiglia, Forma
 
 VERSIONE_FORMA = "congiunta-2"   # congiunta-1: senza termini di contesto (stima 3)
 K_SCELTO, M_SCELTO, H_SCELTA = 5, 4, 2.0
 # Supporto per lato nella stima: massa massima sul bordo 3·10⁻⁴ a λ = 5,7,
 # Δloglik 5·10⁻⁴ e Δparametri < 10⁻⁵ contro 20. Il motore può usarne uno più largo.
 Y_STIMA = 16
-_LG = np.array([math.lgamma(k + 1) for k in range(64)])
+_LG = np.array([math.lgamma(k + 1) for k in range(256)])   # supporto del motore fino a 255 gol
 
 
 def pesi_stagioni(stagioni: np.ndarray, bersaglio: int, h: float) -> np.ndarray:
@@ -216,7 +216,8 @@ class Struttura:
         n = min(self.Y, len(Fp))
         F[:n] = Fp[:n]
         if self.Y > len(Fp):
-            raise ValueError("supporto oltre Y_MAX della forma 1-D")
+            # oltre Y_MAX della forma 1-D la coda resta lineare (supporto del motore, spec 10.15)
+            F[n:] = Fp[-1] + np.arange(1, self.Y - n + 1)[:, None] * (Fp[-1] - Fp[-2])
         return F
 
     @cached_property
@@ -302,8 +303,31 @@ class ModelloCongiunto:
         fc = Fp.famiglia(g[:k])
         return (fc, Fp.famiglia(g[k:])) if self.struttura.lati else (fc, fc)
 
+    def _avvio(self, lc: np.ndarray, lt: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Punto di partenza (log a*, log b*): inverse 1-D dei pesi sui conteggi
+        dentro la loro griglia [MEDIA_MIN, MEDIA_MAX]; fuori (forze modificate a
+        mano, λ fino a decine) λ* dalla condizione di moda λ* e^{Δw(k)} = k + 1."""
+        fc, ft = self._famiglie_marginali()
+        k = self.struttura.n_conteggi
+        g = self.conteggi
+        F = self.struttura.F
+        wc = F @ (g[:k // 2] if self.struttura.lati else g)
+        wt = F @ (g[k // 2:] if self.struttura.lati else g)
+        out = []
+        for fam, lam, w in ((fc, lc, wc), (ft, lt, wt)):
+            ll = np.log(np.maximum(lam, 1e-300))
+            dentro = (lam >= MEDIA_MIN) & (lam <= MEDIA_MAX)
+            if dentro.any():
+                ll[dentro] = fam.loglstar(lam[dentro])
+            alto = lam > MEDIA_MAX
+            if alto.any():
+                m = np.minimum(np.floor(lam[alto]).astype(int), len(w) - 2)
+                ll[alto] = np.log(m + 1.0) - (w[m + 1] - w[m])
+            out.append(ll)
+        return out[0], out[1]
+
     def inverti(self, lc: np.ndarray, lt: np.ndarray, contesto: Contesto | None = None,
-                tol: float = 1e-11, max_it: int = 30):
+                tol: float = 1e-11, max_it: int = 60):
         """Probabilità per cella (n, Y·Y) con E[x] = λ_c, E[y] = λ_t, e iterazioni.
         Senza `contesto` le partite sono fuori dalle eliminazioni (η non agisce)."""
         s = self.struttura
@@ -311,8 +335,7 @@ class ModelloCongiunto:
         base = (s.base0 + s.B @ self.parametri[:s.n_forma])[None, :]
         if s.contesto and contesto is not None and np.any(self.eta != 0):
             base = base + np.tensordot(self.eta, s.celle_contesto(contesto), axes=1)
-        fc, ft = self._famiglie_marginali()
-        la, lb = fc.loglstar(lc), ft.loglstar(lt)
+        la, lb = self._avvio(lc, lt)
         X, Z = s.X, s.Z
         err = math.inf
         for it in range(max_it):
@@ -329,8 +352,10 @@ class ModelloCongiunto:
             sbb = P @ Z ** 2 - mb ** 2
             sab = P @ (X * Z) - ma * mb
             det = saa * sbb - sab ** 2
-            la = la - (sbb * ra - sab * rb) / det
-            lb = lb - (-sab * ra + saa * rb) / det
+            # passo di Newton limitato a 1 in log: interviene solo lontano dalla
+            # soluzione (λ fuori dalla griglia 1-D), mai nel campo delle stime
+            la = la - np.clip((sbb * ra - sab * rb) / det, -1.0, 1.0)
+            lb = lb - np.clip((-sab * ra + saa * rb) / det, -1.0, 1.0)
         raise InversioneNonConverge(f"inversione 2-D non converge (errore {err:.2e})")
 
     def tabella(self, lc: np.ndarray, lt: np.ndarray, contesto: Contesto | None = None) -> np.ndarray:

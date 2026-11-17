@@ -8,8 +8,10 @@ Notazione dei risultati (inserimento manuale storico, vedi docs/simulatore-spec.
     a-b (x-y)        decisa ai rigori: a-b a fine supplementari (include gli
                      eventuali gol dei supplementari), x-y rigori. Il 90' NON è
                      scritto.
-    a-b [c-d] (x-y)  formato combinato: supplementari con gol e poi rigori.
-                     Storicamente non usato; il motore lo produrrà.
+    a-b [c-d] (x-y)  formato combinato: supplementari e poi rigori, c-d al 90'.
+                     Storicamente non usato; il motore lo scrive per ogni
+                     partita ai rigori, anche senza gol nei supplementari
+                     (spec 10.15). Lo storico non si tocca.
     *                dopo il punteggio principale: squadra che passa il turno.
                      Solo informativo.
 
@@ -132,9 +134,10 @@ def _valida(r: Risultato, testo: str) -> None:
         # Deciso ai supplementari: il confronto era pari al 90' e non lo è più,
         # quindi i gol dei supplementari non possono essere in parità.
         raise RisultatoNonValido(f"supplementari decisivi ma gol supplementari in parità: {testo!r}")
-    if r.rigori is not None and (e != f or e == 0):
-        # Formato combinato: si scrive solo se i supplementari hanno avuto gol,
-        # e devono essere in parità per arrivare ai rigori.
+    if r.rigori is not None and e != f:
+        # Formato combinato: i gol dei supplementari devono essere in parità per
+        # arrivare ai rigori. Anche (0, 0): il motore scrive sempre il 90' delle
+        # partite ai rigori (spec 10.15); lo storico non lo usa mai.
         raise RisultatoNonValido(f"formato combinato incoerente: {testo!r}")
 
 
@@ -188,6 +191,8 @@ class Storico:
     impronta: dict | None = None
     """Impronta del dataset da cui è stato letto (vedi `impronta_righe`);
     None per gli storici costruiti a mano (es. sottoinsiemi di stagioni)."""
+    escluse_non_manuali: int = 0
+    """Righe generate dal motore (o generate e corrette) lasciate fuori."""
 
 
 def _riga_canonica(riga: Mapping) -> list:
@@ -224,8 +229,12 @@ def carica_partite(righe: Iterable[Mapping], registro: RegistroSquadre | None = 
     eccezione: sono errori di integrità dei dati, non partite da scartare.
     """
     registro = registro or RegistroSquadre.da_file()
-    righe = list(righe)
-    storico = Storico(impronta=impronta_righe(righe))
+    # Solo risultati scritti a mano (spec 10.15): le righe generate dal motore,
+    # anche corrette, non entrano mai nella stima. Le righe senza la colonna
+    # vengono da export precedenti al simulatore, quindi sono tutte manuali.
+    tutte = list(righe)
+    righe = [r for r in tutte if r.get("origine") in (None, "manuale")]
+    storico = Storico(impronta=impronta_righe(righe), escluse_non_manuali=len(tutte) - len(righe))
     for i, riga in enumerate(righe):
         testo = str(riga.get("risultato") or "").strip()
         if not testo:
@@ -291,35 +300,50 @@ def rotazione_formazioni(competizione: str, giornata: str) -> bool:
     return competizione == COMPETIZIONE_ROTAZIONE and giornata.startswith(FASE_ROTAZIONE)
 
 
-def contesti_supplementari(storico: Storico) -> dict[int, int | None]:
-    """Per ogni partita (per `indice`), quando si giocano i supplementari.
+def giornata_andata(giornata_ritorno: str) -> str:
+    """Nome della giornata d'andata di un ritorno."""
+    return giornata_ritorno.replace("Ritorno", "Andata")
+
+
+def regola_supplementari(giornata: str, andata: Punteggio | None = None) -> int | None:
+    """Regola dei supplementari per una partita (confermata da Simone): una
+    sola funzione, usata dalla lettura dello storico e dal motore.
 
     None: mai (fase a punti, oppure andata di un doppio confronto).
     d (intero): si giocano se la differenza reti al 90' casa − trasferta vale d.
-    Gara secca: d = 0. Ritorno con andata u-v (u = gol di chi al ritorno gioca
-    in trasferta): il totale è pari quando x − y = u − v.
-
+    Gara secca: d = 0. Ritorno: `andata` è il punteggio finale dell'andata
+    (u, v), con u i gol di chi all'andata era in casa, cioè di chi al ritorno
+    gioca in trasferta; il totale è pari quando x − y = u − v.
     La regola è ricavata dalla struttura dei nomi delle giornate; i test la
     confrontano con tutti i supplementari dello storico.
     """
+    if fase_a_punti(giornata) or "Andata" in giornata:
+        return None
+    if "Ritorno" in giornata:
+        if andata is None:
+            raise ValueError(f"ritorno senza andata: {giornata!r}")
+        return andata[0] - andata[1]
+    return 0
+
+
+def contesti_supplementari(storico: Storico) -> dict[int, int | None]:
+    """Per ogni partita (per `indice`), quando si giocano i supplementari
+    (`regola_supplementari`, con l'andata cercata nello storico)."""
     per_giornata: dict[tuple, list[Partita]] = {}
     for p in storico.partite:
         per_giornata.setdefault((p.stagione, p.competizione, p.giornata), []).append(p)
 
     contesti: dict[int, int | None] = {}
     for p in storico.partite:
-        if fase_a_punti(p.giornata) or "Andata" in p.giornata:
-            contesti[p.indice] = None
-        elif "Ritorno" in p.giornata:
-            chiave = (p.stagione, p.competizione, p.giornata.replace("Ritorno", "Andata"))
+        andata = None
+        if "Ritorno" in p.giornata and not fase_a_punti(p.giornata):
+            chiave = (p.stagione, p.competizione, giornata_andata(p.giornata))
             andate = [q for q in per_giornata.get(chiave, [])
                       if q.casa == p.trasferta and q.trasferta == p.casa]
             if len(andate) != 1:
                 raise ValueError(f"ritorno senza andata univoca: partita {p.indice} ({p.giornata})")
-            u, v = andate[0].risultato.finale
-            contesti[p.indice] = u - v
-        else:
-            contesti[p.indice] = 0
+            andata = andate[0].risultato.finale
+        contesti[p.indice] = regola_supplementari(p.giornata, andata)
     return contesti
 
 

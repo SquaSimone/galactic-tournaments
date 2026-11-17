@@ -224,6 +224,21 @@ export default function GeneraStagione() {
     setBackupMsg(null);
     try {
       const json = JSON.parse(await file.text());
+      // Export precedenti al simulatore non hanno l'origine dei risultati: va
+      // dichiarata, mai assunta (spec 10.15).
+      const righe: Record<string, unknown>[] = Array.isArray(json?.partite) ? json.partite : [];
+      if (righe.length > 0 && righe.every((r) => r.origine === undefined || r.origine === null || r.origine === "")) {
+        const ok = window.confirm(
+          "Il file non indica l'origine dei risultati (export precedente al simulatore).\n" +
+            "Importare tutte le partite come scritte a mano?\n\n" +
+            "Annulla se il file contiene partite generate dal simulatore."
+        );
+        if (!ok) {
+          setBackupMsg("Importazione annullata: origine dei risultati non dichiarata.");
+          return;
+        }
+        json.origine = "manuale";
+      }
       const res = await fetch(`${API_URL}/import/partite`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

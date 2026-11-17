@@ -21,6 +21,9 @@ from src.simulazione.dati import (
     ("2-2* (3-2)", (2, 2), None, (3, 2), True, Caso.RIGORI),
     ("2-2 [1-1] (5-4)", (2, 2), (1, 1), (5, 4), False, Caso.RIGORI),  # combinato
     ("3-2 [2-1](4-3)", (3, 2), (2, 1), (4, 3), False, Caso.RIGORI),   # combinato, ritorno
+    # combinato senza gol nei supplementari: il motore scrive sempre il 90' (spec 10.15)
+    ("1-1 [1-1] (4-3)", (1, 1), (1, 1), (4, 3), False, Caso.RIGORI),
+    ("0-2 [0-2] (2-4)", (0, 2), (0, 2), (2, 4), False, Caso.RIGORI),  # ritorno
 ])
 def test_parse(testo, finale, novanta_scritto, rigori, asterisco, caso):
     r = parse_risultato(testo)
@@ -38,7 +41,6 @@ def test_parse(testo, finale, novanta_scritto, rigori, asterisco, caso):
     "1-1 [2-0]",          # 90' maggiore del finale
     "2-2 [1-1]",          # deciso ai supplementari ma gol supplementari pari
     "2-1 [1-1] (4-3)",    # combinato con supplementari non in parità
-    "1-1 [1-1] (4-3)",    # combinato senza gol nei supplementari
 ])
 def test_non_validi(testo):
     with pytest.raises(RisultatoNonValido):
