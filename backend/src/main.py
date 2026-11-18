@@ -3150,3 +3150,394 @@ def get_albo_oro():
         })
 
     return {"albo": albo}
+
+
+# ── Simulazione (deliverable 4, spec 10.16) ─────────────────────────────────
+# Ogni scrittura passa da db.operazione_motore: transazione, controllo a valle
+# delle partite manuali, registro. Le regole del controllo (che cosa si
+# cancella quando si risimula o si annulla) stanno qui; il controllo che
+# nessuna manuale con risultato sia stata toccata sta in db e non dipende da
+# queste regole.
+from src import db as dbm
+from src.simulazione import servizio
+from src.simulazione.motore import GARA_SECCA as _GARA_SECCA, RITORNO as _RITORNO, regola_supplementari_tipo
+
+# Turni di ogni competizione nell'ordine di generazione: un turno è ciò che un
+# endpoint *-round genera in un solo sorteggio (la fase a gironi è un turno).
+TURNI_COMPETIZIONE: dict[str, list[tuple[str, list[str]]]] = {
+    "galactic league": [("gironi", LEAGUE_GIORNATE)] + [(k, g) for k, _, g in LEAGUE_KO_ROUNDS],
+    "galactic cup": [(k, g) for k, _, g in CUP_ROUNDS],
+    "Kings League": [(k, g) for k, _, g in KINGS_STEPS],
+    "galactic champions cup": [(k, g) for k, _, g in CHAMPIONS_STEPS],
+    "intergalactic supercup": [(k, g) for k, _, g in SUPERCUP_STEPS],
+    "cup of 10": [(k, g) for k, _, g in CUP10_STEPS],
+}
+
+MESSAGGIO_MANUALI = (
+    "L'operazione modificherebbe o cancellerebbe {n} partite scritte a mano, e il motore non le tocca mai. "
+    "Sono elencate qui sotto: sono turni che dipendono da quello che vuoi simulare o annullare. Per procedere "
+    "cancella o correggi a mano quei risultati (oppure lasciali e scegli un'operazione che non li coinvolga)."
+)
+
+
+class SimulaBase(BaseModel):
+    anteprima: bool = False
+    impronta: Optional[str] = None     # dall'anteprima: la conferma scrive esattamente ciò che si è visto
+    cursori: Optional[dict] = None     # conteggi, scarto, eliminazioni in [0, 1]; predefinito 1
+    seme: Optional[int] = None
+
+
+class SimulaPartitaRequest(SimulaBase):
+    id: int
+
+
+class SimulaGiornataRequest(SimulaBase):
+    stagione: int
+    competizione: str
+    giornata: str
+
+
+class SimulaStagioneRequest(SimulaBase):
+    stagione: int
+    max_turni: Optional[int] = None
+
+
+class AnnullaRequest(BaseModel):
+    stagione: int
+    competizione: Optional[str] = None
+    giornata: Optional[str] = None
+    anteprima: bool = False
+    impronta: Optional[str] = None
+
+
+def _con_esito(fn):
+    """Errori del simulatore come 409 che dicono che cosa fare."""
+    try:
+        return fn()
+    except dbm.ManualiToccate as e:
+        raise HTTPException(409, {"messaggio": MESSAGGIO_MANUALI.format(n=len(e.partite)), "partite": e.partite})
+    except dbm.ImprontaCambiata as e:
+        raise HTTPException(409, {"messaggio": str(e)})
+    except servizio.SimulazioneNonPossibile as e:
+        raise HTTPException(409, {"messaggio": str(e)})
+
+
+def _impronta(endpoint: str, req: BaseModel, extra: Optional[dict] = None) -> str:
+    parametri = {"endpoint": endpoint, **req.model_dump(exclude={"anteprima", "impronta"}), **(extra or {})}
+    imp = dbm.impronta_stato(parametri)
+    if req.impronta is not None and req.impronta != imp:
+        raise dbm.ImprontaCambiata(
+            "Lo stato è cambiato dopo l'anteprima (partite, forze, stima corrente o tentativi): "
+            "rifai l'anteprima e conferma quella nuova.")
+    return imp
+
+
+def _risposta(op, impronta: str, **extra) -> dict:
+    c = op.conseguenze
+    n = len(c["corrette_perse"])
+    return {
+        "anteprima": op.anteprima,
+        "simulazione_id": None if op.anteprima else op.simulazione_id,
+        "impronta": impronta,
+        "conteggi": {k: len(v) for k, v in c.items()},
+        "conseguenze": c,
+        "avviso_corrette": (f"{n} partite simulate e poi corrette a mano perdono la correzione: "
+                            "sono in conseguenze.corrette_perse" if n else None),
+        **extra,
+    }
+
+
+def _indice_turno(competizione: str, giornata: str) -> int:
+    for i, (_, giornate) in enumerate(TURNI_COMPETIZIONE.get(competizione, [])):
+        if giornata in giornate:
+            return i
+    raise servizio.SimulazioneNonPossibile(
+        f"la giornata {giornata!r} non è un turno che l'app genera per {competizione!r}: il simulatore lavora "
+        "solo sulle competizioni e sui turni del formato attuale")
+
+
+def _vuota(r: dict) -> bool:
+    return not str(r.get("risultato") or "").strip()
+
+
+def _stagione_successiva(stagione: int) -> None:
+    """La stagione s+1 è sorteggiata dal ranking della s: se ha risultati, la
+    s non si tocca; se ha solo il calendario, il calendario va rifatto."""
+    righe = dbm.righe_partite(stagione + 1)
+    con_risultato = [r for r in righe if not _vuota(r)]
+    manuali = [r for r in con_risultato if dbm.scritta_a_mano(r)]
+    if manuali:
+        raise servizio.SimulazioneNonPossibile(
+            f"La stagione {stagione + 1} dipende da questa (sorteggi dal suo ranking) e contiene {len(manuali)} "
+            f"risultati scritti a mano: la stagione {stagione} non si può risimulare né annullare finché ci sono.")
+    if con_risultato:
+        raise servizio.SimulazioneNonPossibile(
+            f"La stagione {stagione + 1} dipende da questa (sorteggi dal suo ranking) e ha {len(con_risultato)} "
+            f"risultati simulati: annulla prima la stagione {stagione + 1} (POST /api/simula/annulla con "
+            f"stagione {stagione + 1}), poi ripeti l'operazione sulla {stagione}.")
+    if righe:
+        dbm.elimina_giornate(stagione + 1)
+
+
+def _invalida_dopo(stagione: int, competizione: str, indice: int) -> None:
+    """Che cosa dipende da un turno che cambia: i turni successivi della
+    competizione (sorteggiati o abbinati dai suoi risultati); SuperCup se cambia
+    una delle 4 coppe principali (finali e ranking stagionale parziale); Cup of
+    10 se cambia qualunque altra competizione (ranking stagionale completo);
+    il calendario della stagione successiva."""
+    dopo = [g for _, gs in TURNI_COMPETIZIONE[competizione][indice + 1:] for g in gs]
+    dbm.elimina_giornate(stagione, competizione, dopo)
+    if competizione in COMPETIZIONI_CASCATA:
+        dbm.elimina_giornate(stagione, "intergalactic supercup")
+    if competizione != "cup of 10":
+        dbm.elimina_giornate(stagione, "cup of 10")
+    _stagione_successiva(stagione)
+
+
+def _verifica_turno(stagione: int, competizione: str, giornate: list[str]) -> list[str]:
+    """Il turno è chiuso: ogni partita ha un risultato leggibile, ogni
+    eliminazione ha un vincitore (gara secca o aggregato), nessuna squadra
+    gioca due volte nella stessa giornata."""
+    righe = dbm.righe_partite(stagione, competizione, giornate)
+    problemi = []
+    per_coppia = {(r["giornata"], r["squadra_casa"], r["squadra_trasferta"]): r for r in righe}
+    viste: set = set()
+    for r in righe:
+        nome = f"{r['giornata']}: {r['squadra_casa']}-{r['squadra_trasferta']}"
+        for q in (r["squadra_casa"], r["squadra_trasferta"]):
+            if (r["giornata"], q) in viste and "Girone" not in r["giornata"]:
+                problemi.append(f"{r['giornata']}: {q} gioca due volte")
+            viste.add((r["giornata"], q))
+        if not re.match(r"^\d+-\d+", str(r["risultato"] or "").strip()):
+            problemi.append(f"{nome} senza risultato")
+            continue
+        tipo = regola_supplementari_tipo(r["giornata"])
+        if tipo == _GARA_SECCA and _winner_of_match(r) is None:
+            problemi.append(f"{nome} ({r['risultato']}) non ha un vincitore: le parità richiedono i rigori")
+        elif tipo == _RITORNO:
+            a = per_coppia.get((r["giornata"].replace("Ritorno", "Andata"), r["squadra_trasferta"], r["squadra_casa"]))
+            if a is None or _aggregato_vincitore(a, r) is None:
+                problemi.append(f"{nome} ({r['risultato']}) non decide la sfida andata/ritorno")
+    return problemi
+
+
+def _incoerenze_tabellone(stagione: int, competizione: str) -> list[str]:
+    """Nei tabelloni fissi ogni vincitore deve stare nella sfida del turno dopo."""
+    steps = BRACKET_CASCATA.get(competizione, [])
+    out = []
+    for i in range(len(steps) - 1):
+        slots = _squadre_step(stagione, competizione, i + 1)
+        for k, v in _vincitori_step(stagione, competizione, i).items():
+            riga = slots.get(k // 2) or {}
+            riga = riga.get("single") or riga.get("andata")
+            if v is not None and riga is not None and v not in (riga["squadra_casa"], riga["squadra_trasferta"]):
+                out.append(f"{competizione}: il vincitore {v} non è nella sfida {k // 2} del turno successivo")
+    return out
+
+
+def _simula_righe_giornata(ctx, stagione: int, competizione: str, giornata: str,
+                           solo_id: Optional[int] = None) -> dict:
+    """Dentro un'operazione: risimulare equivale ad annullare da qui in poi e
+    simulare. Le partite manuali con risultato della giornata restano come sono;
+    il ritorno di un'andata risimulata si azzera (il suo contesto cambia: se è
+    scritto a mano, il controllo a valle rifiuta l'operazione)."""
+    indice = _indice_turno(competizione, giornata)
+    righe = dbm.righe_partite(stagione, competizione, [giornata])
+    if solo_id is not None:
+        righe = [r for r in righe if r["id"] == solo_id]
+    if not righe:
+        raise servizio.SimulazioneNonPossibile(
+            f"nessuna partita in {competizione} / {giornata} della stagione {stagione}: genera prima il turno")
+    bersaglio = [r for r in righe if not dbm.scritta_a_mano(r)]
+    lasciate = [dbm._descrivi(r) for r in righe if dbm.scritta_a_mano(r)]
+    if not bersaglio:
+        raise servizio.SimulazioneNonPossibile(
+            "le partite indicate sono tutte scritte a mano: il motore non le sovrascrive. Per simularle, "
+            "cancella prima i risultati a mano.")
+    da_azzerare = [r["id"] for r in bersaglio if not _vuota(r)]
+    if "Andata" in giornata:
+        coppie = {(r["squadra_casa"], r["squadra_trasferta"]) for r in bersaglio}
+        ritorni = dbm.righe_partite(stagione, competizione, [giornata.replace("Andata", "Ritorno")])
+        da_azzerare += [r["id"] for r in ritorni
+                        if (r["squadra_trasferta"], r["squadra_casa"]) in coppie and not _vuota(r)]
+    dbm.azzera_risultati(da_azzerare)
+    _invalida_dopo(stagione, competizione, indice)
+    dbm.scrivi_risultati_motore(servizio.simula_righe(ctx, [{**r, "risultato": ""} for r in bersaglio]))
+    return {"risimulazione": bool(da_azzerare), "lasciate_manuali": lasciate}
+
+
+@app.post("/api/simula/partita")
+def simula_partita(req: SimulaPartitaRequest):
+    """Simula (o risimula) una partita. Rifiuta le partite scritte a mano."""
+    def esegui():
+        righe = dbm.righe_partite(ids=[req.id])
+        if not righe:
+            raise HTTPException(404, f"Partita {req.id} inesistente.")
+        r = righe[0]
+        if dbm.scritta_a_mano(r):
+            raise servizio.SimulazioneNonPossibile(
+                f"La partita {req.id} ({r['squadra_casa']}-{r['squadra_trasferta']}, {r['risultato']}) è scritta "
+                "a mano: il motore non la sovrascrive mai. Per simularla, cancella prima il risultato a mano.")
+        ctx = servizio.contesto_motore(req.cursori, req.seme)
+        imp = _impronta("partita", req, ctx.parametri())
+        with dbm.operazione_motore("simula_partita", {"id": req.id}, anteprima=req.anteprima,
+                                   stima_id=ctx.stima_id, cursori=ctx.cursori, seme=ctx.seme) as op:
+            extra = _simula_righe_giornata(ctx, int(r["stagione"]), r["Competizione"], r["giornata"], req.id)
+        return _risposta(op, imp, **extra)
+    return _con_esito(esegui)
+
+
+@app.post("/api/simula/giornata")
+def simula_giornata(req: SimulaGiornataRequest):
+    """Simula le partite non manuali di una giornata: riempie gli slot vuoti e
+    risimula quelle già simulate (con i turni successivi annullati)."""
+    def esegui():
+        ctx = servizio.contesto_motore(req.cursori, req.seme)
+        imp = _impronta("giornata", req, ctx.parametri())
+        ambito = {"stagione": req.stagione, "competizione": req.competizione, "giornata": req.giornata}
+        with dbm.operazione_motore("simula_giornata", ambito, anteprima=req.anteprima,
+                                   stima_id=ctx.stima_id, cursori=ctx.cursori, seme=ctx.seme) as op:
+            extra = _simula_righe_giornata(ctx, req.stagione, req.competizione, req.giornata)
+        return _risposta(op, imp, **extra)
+    return _con_esito(esegui)
+
+
+def _genera_turno(competizione: str, stagione: int, seed: int) -> None:
+    req = GeneraLeagueRequest(stagione=stagione, seed=seed)
+    if competizione == "galactic league":
+        if not dbm.righe_partite(stagione, competizione, LEAGUE_GIORNATE):
+            genera_league_phase(req)
+        else:
+            genera_league_knockout(req)
+        return
+    {"galactic cup": genera_cup_round, "Kings League": genera_kings_round,
+     "galactic champions cup": genera_champions_round, "intergalactic supercup": genera_supercup_round,
+     "cup of 10": genera_cup10_round}[competizione](req)
+
+
+def _un_turno(ctx, stagione: int, ferme: dict) -> Optional[dict]:
+    """Dentro un'operazione: il primo turno da fare (nell'ordine delle
+    competizioni), generato se manca, simulato e verificato. None se non c'è
+    niente da fare; `ferme` raccoglie perché una competizione non può andare avanti."""
+    for comp, turni in TURNI_COMPETIZIONE.items():
+        for key, giornate in turni:
+            righe = dbm.righe_partite(stagione, comp, giornate)
+            generato = False
+            if not righe:
+                chiave = servizio.chiave_sorteggio(stagione, comp, key)
+                t = dbm.leggi_tentativo(chiave) + 1
+                try:
+                    _genera_turno(comp, stagione, servizio.seme_sorteggio(ctx.seme, stagione, comp, key, t))
+                except HTTPException as e:
+                    ferme[comp] = {"turno": key, "motivo": e.detail}
+                    break
+                dbm.prossimo_tentativo(chiave)
+                righe, generato = dbm.righe_partite(stagione, comp, giornate), True
+            vuote = [r for r in righe if _vuota(r)]
+            if not vuote:
+                problemi = _verifica_turno(stagione, comp, giornate)
+                if problemi:
+                    ferme[comp] = {"turno": key, "motivo": "turno completo ma non decidibile: " + "; ".join(problemi)}
+                    break
+                continue
+            dbm.scrivi_risultati_motore(servizio.simula_righe(ctx, vuote))
+            problemi = _verifica_turno(stagione, comp, giornate) + _incoerenze_tabellone(stagione, comp)
+            if problemi:
+                raise servizio.SimulazioneNonPossibile(
+                    f"{comp}, turno {key}: tabellone non coerente dopo la simulazione: " + "; ".join(problemi))
+            return {"competizione": comp, "turno": key, "generato": generato, "partite": len(vuote)}
+    return None
+
+
+@app.post("/api/simula/stagione")
+def simula_stagione(req: SimulaStagioneRequest):
+    """Simula una stagione un turno alla volta: genera il turno se manca,
+    simula gli slot vuoti, verifica il tabellone, commit; poi il turno dopo.
+    Le partite manuali già scritte si usano come sono. Un'interruzione lascia
+    solo turni completi. In anteprima l'intera stagione gira in una
+    transazione annullata."""
+    def esegui():
+        ctx = servizio.contesto_motore(req.cursori, req.seme)
+        imp = _impronta("stagione", req, ctx.parametri())
+        ambito = {"stagione": req.stagione, "max_turni": req.max_turni}
+        turni: list = []
+        ferme: dict = {}
+        limite = req.max_turni if req.max_turni is not None else 10_000
+
+        if req.anteprima:
+            with dbm.operazione_motore("simula_stagione", ambito, anteprima=True, stima_id=ctx.stima_id,
+                                       cursori=ctx.cursori, seme=ctx.seme) as op:
+                _stagione_successiva(req.stagione)
+                while len(turni) < limite:
+                    ferme.clear()
+                    t = _un_turno(ctx, req.stagione, ferme)
+                    if t is None:
+                        break
+                    turni.append(t)
+            return _risposta(op, imp, turni=turni, ferme=dict(ferme), completata=not ferme and len(turni) < limite)
+
+        sid = dbm.registra_simulazione("simula_stagione", ambito, ctx.stima_id, ctx.cursori, ctx.seme)
+        totale = None
+        motivo = None
+        while len(turni) < limite:
+            ferme.clear()
+            try:
+                with dbm.operazione_motore("simula_stagione", ambito, simulazione_id=sid) as op:
+                    _stagione_successiva(req.stagione)
+                    t = _un_turno(ctx, req.stagione, ferme)
+            except (servizio.SimulazioneNonPossibile, dbm.ManualiToccate) as e:
+                if not turni:
+                    raise
+                motivo = (MESSAGGIO_MANUALI.format(n=len(e.partite)) if isinstance(e, dbm.ManualiToccate)
+                          else str(e))
+                break
+            if t is None:
+                break
+            turni.append(t)
+            totale = op.conseguenze if totale is None else {k: totale[k] + v for k, v in op.conseguenze.items()}
+        return {
+            "anteprima": False, "simulazione_id": sid, "impronta": imp, "turni": turni, "ferme": dict(ferme),
+            "completata": motivo is None and not ferme and len(turni) < limite, "interrotta": motivo,
+            "conteggi": {k: len(v) for k, v in (totale or {}).items()}, "conseguenze": totale or {},
+        }
+    return _con_esito(esegui)
+
+
+@app.post("/api/simula/annulla")
+def annulla_simulazione(req: AnnullaRequest):
+    """Annulla le partite simulate (anche quelle corrette a mano, elencate a
+    parte) di una giornata o di una stagione: tornano slot vuoti; i turni che
+    ne dipendono si cancellano. Le partite manuali non si toccano mai."""
+    def esegui():
+        if req.giornata is not None and req.competizione is None:
+            raise servizio.SimulazioneNonPossibile("per annullare una giornata serve anche la competizione")
+        imp = _impronta("annulla", req)
+        if req.giornata is not None:
+            operazione = "annulla_giornata"
+            ambito = {"stagione": req.stagione, "competizione": req.competizione, "giornata": req.giornata}
+        else:
+            operazione, ambito = "annulla_stagione", {"stagione": req.stagione}
+        with dbm.operazione_motore(operazione, ambito, anteprima=req.anteprima) as op:
+            if req.giornata is not None:
+                indice = _indice_turno(req.competizione, req.giornata)
+                giornate = [req.giornata] + ([req.giornata.replace("Andata", "Ritorno")]
+                                             if "Andata" in req.giornata else [])
+                simulate = [r for r in dbm.righe_partite(req.stagione, req.competizione, giornate)
+                            if r["origine"] != dbm.MANUALE]
+                if not any(r["giornata"] == req.giornata for r in simulate):
+                    raise servizio.SimulazioneNonPossibile(
+                        f"nessuna partita simulata in {req.competizione} / {req.giornata}: niente da annullare")
+                dbm.azzera_risultati([r["id"] for r in simulate])
+                _invalida_dopo(req.stagione, req.competizione, indice)
+            else:
+                simulate = [r for r in dbm.righe_partite(req.stagione) if r["origine"] != dbm.MANUALE]
+                if not simulate:
+                    raise servizio.SimulazioneNonPossibile(
+                        f"nessuna partita simulata nella stagione {req.stagione}: niente da annullare")
+                dbm.azzera_risultati([r["id"] for r in simulate])
+                for comp in TURNI_COMPETIZIONE:
+                    indici = [_indice_turno(comp, r["giornata"]) for r in simulate if r["Competizione"] == comp]
+                    if indici:
+                        _invalida_dopo(req.stagione, comp, min(indici))
+        return _risposta(op, imp)
+    return _con_esito(esegui)

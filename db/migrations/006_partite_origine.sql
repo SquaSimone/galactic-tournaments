@@ -24,7 +24,10 @@ ALTER TABLE partite ALTER COLUMN origine DROP DEFAULT;
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_partite_origine') THEN
+    -- il nome di un vincolo è unico solo per tabella: si cerca su questa
+    -- (partite dello schema corrente), non in tutto il database
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_partite_origine'
+                   AND conrelid = 'partite'::regclass) THEN
         ALTER TABLE partite ADD CONSTRAINT ck_partite_origine
             CHECK (origine IN ('manuale', 'motore', 'simulata_corretta'));
     END IF;

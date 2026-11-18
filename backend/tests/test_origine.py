@@ -69,7 +69,10 @@ def test_salva_partite_richiede_l_origine(engine):
 def test_correzioni_e_motore(engine):
     db.salva_partite(pd.DataFrame([_riga(""), _riga(""), _riga("")]), 13, origine="manuale")
     ids = sorted(_origini(engine))[1:]
-    assert db.scrivi_risultati_motore({ids[0]: "2-1", ids[1]: "1-1 [1-1] (4-3)"}) == 2
+    with pytest.raises(db.FuoriOperazione):                           # solo dentro un'operazione
+        db.scrivi_risultati_motore({ids[0]: ("2-1", 0)})
+    with db.operazione_motore("simula_giornata", {"test": 1}):
+        assert db.scrivi_risultati_motore({ids[0]: ("2-1", 0), ids[1]: ("1-1 [1-1] (4-3)", 0)}) == 2
     assert db.aggiorna_risultato(ids[2], "3-0")                        # calendario scritto a mano
     assert db.aggiorna_risultato(ids[0], "2-1")                        # stesso testo: resta del motore
     assert db.aggiorna_risultato(ids[1], "1-0")                        # corretto a mano
@@ -86,7 +89,8 @@ def test_calendario_generato_e_squadra_sostituita(engine):
     with pytest.raises(db.OrigineNonDichiarata):
         db.sostituisci_partite_competizione([_riga("2-0")], 13, "galactic league", ["Giornata 1"])
     i = max(_origini(engine))
-    db.scrivi_risultati_motore({i: "2-0"})
+    with db.operazione_motore("simula_partita", {"id": i}):
+        db.scrivi_risultati_motore({i: ("2-0", 0)})
     assert db.sostituisci_squadra_partita(i, "Xenox", "Kobalts")       # risultato azzerato
     assert _origini(engine)[i] == "manuale"
 

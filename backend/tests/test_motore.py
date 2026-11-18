@@ -1,5 +1,6 @@
 """Motore di simulazione (deliverable 3, spec 10.15): estrazioni, medie a λ
 estremi, rilettura delle stringhe, riproducibilità, convenzione dei ritorni."""
+import hashlib
 import math
 import os
 import subprocess
@@ -210,6 +211,18 @@ def test_nessuna_collisione_dei_semi_nello_storico(storico):
     for seme in (0, 7):
         u = {tuple(seme_partita(seme, q).random(6).tolist()) for q in partite}
         assert len(u) == len(partite)
+    # (partita, tentativo), spec 10.16: tentativi 0-3 di tutte le partite, tutti distinti
+    con_tentativi = [PartitaDaSimulare(**{**q.__dict__, "tentativo": t}) for q in partite for t in range(4)]
+    u = {tuple(seme_partita(0, q).random(6).tolist()) for q in con_tentativi}
+    assert len(u) == len(con_tentativi)
+    # il tentativo 0 è la derivazione originale (risultati già scritti restano riproducibili)
+    p0 = partite[0]
+    testo = "\x1f".join([str(p0.stagione), p0.competizione, p0.giornata, str(p0.casa), str(p0.trasferta)])
+    parole = np.frombuffer(hashlib.sha256(testo.encode("utf-8")).digest(), dtype="<u4")
+    originale = np.random.Generator(np.random.PCG64(np.random.SeedSequence([0, *map(int, parole)])))
+    assert seme_partita(0, p0).random(6).tolist() == originale.random(6).tolist()
+    with pytest.raises(ValueError):
+        seme_partita(0, PartitaDaSimulare(**{**p0.__dict__, "tentativo": -1}))
 
 
 def test_convenzione_dei_ritorni_sulle_stringhe_vere(motore, storico, stima):

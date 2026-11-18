@@ -361,6 +361,16 @@ partite mancanti, 7082 valide su 7082; arriveranno nuove stagioni). Le stime
 salvate dal DB portano la propria impronta del dataset, quindi si sa sempre da
 quali dati vengono. Il campione non va riallineato a ogni cambiamento del DB.
 
+**Limite della fixture: non può generare stagioni nuove.** Le 3 partite senza
+risultato sono i ritorni degli spareggi Kings League della S12
+(Playoff/Playout A-B, Turno 2: Elektras-Vacor, Tech Poznan-Akillians;
+Playoff/Playout B-C, Turno 2: TecnoFull-Orion), cioè proprio quelle che
+decidono promozioni e retrocessioni. Dal campione la composizione delle leghe
+della S13 risulta 14/13/9 invece di 16/12/8, quindi la Kings League della S13
+(e con lei SuperCup e Cup of 10) non si può generare. È un limite della
+fixture, non del simulatore: sul DB di produzione, dove quei risultati ci
+sono, la composizione è 16/12/8 (10.16).
+
 I dati esatti della prima stima salvata (stima 1) sono versionati in
 `snapshots/snapshot-2026-11-14.json`, con impronta verificata da un test. Gli
 snapshot si committano solo per i passaggi che vale la pena poter ricostruire.
@@ -958,3 +968,243 @@ risultati; la scrittura nel DB è a parte.
     repliche (media 15,1, 95° percentile 24,9), p 0,84. In campione (la
     fedeltà 1 usa S10–S12), quindi ottimistico: la verifica fuori campione è
     quella della 10.14 (Σz² 20,2, p 0,22).
+
+### 10.16 Endpoint di simulazione (deliverable 4)
+
+Decisioni confermate da Simone e dal revisore (17–18/11/2026). Codice in
+`backend/src/main.py` (sezione "Simulazione"), `backend/src/db.py`
+(operazioni, registro) e `backend/src/simulazione/servizio.py` (stima
+corrente, forze, simulazione di righe). Migration 007.
+
+**Endpoint.** Tutti in POST, tutti con `anteprima` e `impronta`.
+
+| Endpoint | Che cosa fa |
+|---|---|
+| `/api/simula/partita` | simula o risimula una partita per id; rifiuta le partite scritte a mano |
+| `/api/simula/giornata` | simula le partite non manuali di una giornata (riempie gli slot, risimula le simulate) |
+| `/api/simula/stagione` | un turno alla volta, con `max_turni` facoltativo |
+| `/api/simula/annulla` | giornata (con competizione) o stagione |
+
+**Invariante: il motore non tocca mai una partita scritta a mano.** "Scritta a
+mano" significa origine `manuale` e risultato non vuoto. Una manuale vuota è
+uno slot di calendario (così le segna `sostituisci_partite_competizione`), e
+riempirla è il compito del motore.
+
+- *Controllo a valle, non a monte.* Ogni scrittura del simulatore passa da
+  `db.operazione_motore`, una transazione. Prima del commit
+  `_verifica_manuali` confronta tutte le partite con l'istantanea iniziale.
+  Se una manuale con risultato è cambiata o sparita, per qualunque via
+  (scrittura diretta, azzeramento, turno cancellato, invalidazione a
+  cascata), l'operazione si annulla e il 409 la elenca. Si verifica il
+  risultato, non l'intenzione: regge anche per conseguenze che nessuno ha
+  previsto.
+- *Strutturale.* Le funzioni che scrivono per il motore
+  (`scrivi_risultati_motore`, `azzera_risultati`, `elimina_giornate`, i
+  tentativi) sollevano `FuoriOperazione` fuori da un'operazione. Un test
+  enumera le rotte `/api/simula/*` e verifica che ciascuna passi da
+  `_verifica_manuali`: una rotta nuova senza il suo caso nel test lo fa
+  fallire.
+- Il percorso manuale (`PUT /api/partite/risultati`, con la sua propagazione e
+  la sua cascata) non cambia.
+
+**Che cosa dipende da che cosa.** Risimulare equivale ad annullare da quel
+punto in poi e simulare. Annullare e risimulare cancellano quello che dipende
+dai risultati toccati:
+
+- i turni successivi della stessa competizione, sorteggiati o abbinati da quei
+  risultati. Una giornata dei gironi trascina tutto il tabellone a
+  eliminazione;
+- la SuperCup, se cambia una delle 4 coppe principali: dipende dalle finali e,
+  per i sostituti, dal ranking stagionale parziale;
+- la Cup of 10, se cambia qualunque altra competizione: dipende dal ranking
+  stagionale completo;
+- il ritorno di un'andata risimulata viene azzerato, perché il suo contesto
+  (lo scarto d) cambia. Se il ritorno è manuale, il controllo a valle rifiuta;
+- la stagione s+1, sorteggiata dal ranking della s:
+  - se ha risultati, l'operazione sulla s è rifiutata e il 409 dice di
+    annullare prima la s+1;
+  - se contiene risultati manuali, dice che la s non si può toccare finché ci
+    sono;
+  - se ha solo slot vuoti, il suo calendario viene cancellato.
+
+Queste regole sono più severe della cascata manuale, che per esempio non
+invalida la Cup of 10 per una giornata dei gironi. Lo sono perché il ranking
+stagionale cambia davvero. L'anteprima le rende visibili.
+
+**Annullamento.** Le partite `motore` e `simulata_corretta` tornano slot vuoti
+(origine `manuale`, senza tentativo né simulazione); i turni che ne dipendono
+si cancellano. Le simulate poi corrette a mano sono incluse nell'operazione,
+ma l'anteprima e la risposta le elencano a parte (`corrette_perse`, con
+l'effetto: azzerata, riscritta, cancellata) e le contano (`avviso_corrette`).
+
+**Tentativo e seme.**
+
+- La tabella `tentativi` tiene l'ultimo tentativo per chiave. La chiave di una
+  partita è fatta di stagione, competizione, giornata e id delle due squadre;
+  quella di un sorteggio di stagione, competizione e turno.
+- Il contatore sopravvive alla cancellazione delle partite. Dopo un
+  annullamento la nuova estrazione è quindi nuova, non la ripetizione della
+  precedente.
+- Il tentativo entra nel testo dell'hash dal numero 1 in poi: il tentativo 0 è
+  la derivazione originale.
+- La riga della partita salva il tentativo e la simulazione che l'ha prodotta.
+  Stesso tentativo, stessa stima e stessi cursori danno lo stesso risultato.
+- Il seme dei sorteggi dei turni generati durante una simulazione viene da
+  SHA-256 di (seme, stagione, competizione, turno, tentativo).
+
+**Registro `simulazioni`.** Non si cancella mai, come `stime_modello`.
+
+- Ogni operazione vi lascia una riga: simulazioni, annullamenti e
+  importazioni di partite del motore. La riga contiene stima, cursori, seme,
+  ambito ed esito cumulato.
+- Su Postgres un trigger vieta DELETE, TRUNCATE e la riscrittura di ogni
+  campo tranne l'esito.
+- Le partite annullate tornano vuote, ma la riga che le aveva prodotte resta.
+- Il vincolo `ck_partite_provenienza` impone che una riga non manuale abbia
+  una simulazione.
+- All'importazione l'id di simulazione letto dal file non si conserva (rimanda
+  al registro di un altro database): le righe del motore rimandano a una riga
+  `importazione` di qui.
+
+**Anteprima e impronta.**
+
+- L'anteprima esegue lo stesso codice in una transazione annullata, quindi
+  mostra anche i turni che verrebbero generati.
+- Mostra le conseguenze, non solo i risultati: scritte, riscritte, azzerate,
+  cancellate (simulate e slot di calendario), generate, corrette perse.
+- L'impronta è SHA-256 di parametri, partite, tentativi e forze. La conferma
+  con l'impronta dell'anteprima scrive esattamente ciò che si è visto; se
+  qualcosa è cambiato, il 409 chiede di rifare l'anteprima.
+- L'anteprima di una stagione gira tutta in una transazione.
+
+**Stagione, un turno alla volta.** Un turno è ciò che un endpoint `*-round`
+genera in un solo sorteggio: la fase a gironi è un turno. Ogni turno ha la sua
+transazione e segue questi passi:
+
+1. trova il primo turno da fare, nell'ordine League, Cup, Kings, Champions,
+   SuperCup, Cup of 10;
+2. lo genera col generatore dell'app, se manca;
+3. simula gli slot vuoti, le andate prima dei ritorni;
+4. verifica il turno:
+   - ogni risultato è leggibile;
+   - ogni eliminazione ha un vincitore, in gara secca o sull'aggregato;
+   - nessuna squadra gioca due volte nella stessa giornata;
+   - nei tabelloni fissi ogni vincitore sta nella sfida dopo;
+5. fa il controllo a valle e il commit.
+
+Altri comportamenti:
+
+- Un'interruzione lascia solo turni completi, cioè uno stato raggiungibile
+  anche a mano.
+- I risultati manuali già presenti si usano come sono.
+- Una competizione che non può andare avanti è riportata in `ferme`, con il
+  messaggio del generatore.
+
+**Forze di una stagione non stimata (per esempio la 13).**
+
+- Si usano le forze dell'ultima stagione stimata. È l'innovazione ε = 0, cioè
+  il valore atteso della passeggiata casuale senza deriva.
+- I valori manuali si prendono solo dalle righe di `forze_squadra` della
+  stagione simulata. Applicare alla 13 i manuali della 12 vorrebbe dire
+  modificare il passato per prevedere il futuro.
+- È un valore provvisorio: lo zero dipende solo dal fatto che il pannello non
+  esiste ancora.
+
+**Cursore di deriva: requisito, non rifinitura.** Senza deriva, simulando più
+stagioni in avanti le forze resterebbero ferme e la gerarchia si
+cristallizzerebbe. Le classifiche oscillerebbero per l'estrazione dei gol, ma
+nessuna squadra crescerebbe o crollerebbe: nessuna potrebbe avere un momento
+come quello di Pullsar. È il difetto che il modello a forze variabili è stato
+costruito per evitare.
+
+- *Che cosa fa.* Il cursore moltiplica la scala dell'innovazione, non imposta
+  valori:
+  - a 0 le forze restano quelle di fine stagione;
+  - a 1 si muovono quanto si sono mosse storicamente;
+  - sopra 1 si muovono di più, e il cursore deve poter andare sopra 1.
+
+  Le correzioni manuali in `forze_squadra` restano l'altro controllo: fissano
+  i valori squadra per squadra.
+- *Ampiezza al valore stimato.* La scala dell'obiettivo non riscalato è
+  s = 0,03, con s² = σ²/φ (`Penalita.s`). L'innovazione di attacco e di
+  difesa ha quindi deviazione standard σ = s·√φ ≈ 0,03·√0,73 ≈ 0,026 per
+  componente. Attacco e difesa sono penalizzati separatamente, quindi la
+  forza (att + dif) si muove di circa σ·√2 ≈ 0,036 a stagione (0,0357 col
+  ricentraggio su 36 squadre).
+
+  | Orizzonte | Movimento tipico della forza |
+  |---|---|
+  | 1 stagione | 0,036 |
+  | 4 stagioni | 0,071 |
+  | 12 stagioni | 0,124 |
+
+  Il salto di Pullsar (+0,33 in S4 → S5) vale circa 2,7 volte il movimento
+  tipico di dodici stagioni. Al valore stimato il campionato evolve, ma
+  lentamente.
+- *Come va implementato.*
+  - ε si estrae una volta per stagione e per squadra, per attacco e difesa,
+    gaussiano con scala `cursore · s·√φ`. Si usa s, mai s·m
+    (`StimaDinamica.scala_innovazione`).
+  - Si parte dalle forze della stagione precedente, anche se estratte a loro
+    volta: così ogni stagione eredita la storia della precedente.
+  - Dopo l'estrazione si ricentra, perché att e dif restino a somma zero in
+    ogni stagione.
+  - Il seme viene da identificativi stabili (stagione, id squadra, tentativo).
+  - Il risultato si scrive in `forze_squadra` per quella stagione: le partite
+    di tutta la stagione usano le stesse forze, che restano modificabili a
+    mano.
+  - Se ε si riestraesse a ogni partita, la passeggiata fra stagioni non
+    vorrebbe più dire niente.
+
+**Connessione di contesto.** Dentro `db.transazione()` tutte le funzioni di
+`db.py` usano la stessa connessione. Le letture vedono così le scritture non
+ancora committate, e la generazione di un turno (con i generatori esistenti,
+invariati), la simulazione e la scrittura sono atomiche. Fuori da una
+transazione ogni funzione apre la propria, come prima.
+
+**La Kings League del campione e la prova sul DB vero.** Sul campione
+congelato `_kings_membership(13)` dà leghe 14/13/9: mancano i ritorni degli
+spareggi della S12 (10.8). La simulazione della stagione si ferma lì e lo
+riporta in `ferme`; per arrivare a SuperCup e Cup of 10 il test usa una
+composizione valida costruita a mano. Il percorso vero, che ricava le leghe
+dai risultati, è stato quindi eseguito una volta da capo a fondo su una copia
+del DB di produzione (18/11/2026): database temporaneo ripristinato dal backup
+prima della 007, migrato e cancellato alla fine. Risultato:
+
+- leghe della S13 16/12/8;
+- 27 turni e 591 partite, come le stagioni storiche, con tutte le
+  competizioni complete e ogni turno che passa la verifica;
+- anteprima e conferma identiche partita per partita;
+- leghe della S14, ricavate dalla S13 simulata, ancora 16/12/8;
+- impronta delle partite manuali invariata (`86aae773…`, quella della
+  stima 4);
+- una riga nel registro, con la stima 4 e il seme 0, e 618 tentativi (591
+  partite e 27 sorteggi).
+
+**Validazione** (`tests/test_simula.py`: SQLite col campione e una stima vera
+salvata come corrente, più la migration 007 su Postgres in uno schema
+temporaneo):
+
+- controllo strutturale: rotte enumerate; scritture fuori da un'operazione
+  rifiutate;
+- manuali rifiutate direttamente, con il messaggio. Rifiutate anche
+  indirettamente: degli ottavi scritti a mano bloccano la risimulazione e
+  l'annullamento di una giornata dei gironi, e né il DB né il registro
+  cambiano;
+- stagione s+1: 409 con l'ordine da seguire, poi annullamento possibile;
+- risimulazione: il tentativo passa da 0 a 1 e l'estrazione cambia; il motore,
+  chiamato a parte col tentativo 1, rifà lo stesso risultato; annullare e
+  rifare usa il tentativo 1;
+- anteprima: non scrive né registra nulla; la conferma con l'impronta scrive
+  gli stessi risultati; un'impronta vecchia dà 409. L'anteprima elenca i
+  turni cancellati e le corrette a parte;
+- stagione intera: anteprima e conferma coincidono partita per partita
+  (sorteggi inclusi); tutte le competizioni sono complete e ogni turno passa
+  la verifica. Per arrivare a SuperCup e Cup of 10 il test usa una
+  composizione delle leghe valida al posto di quella del campione. Un altro
+  test verifica che, senza, la stagione si fermi dicendo perché;
+- interruzione al terzo turno: restano i due turni completi e nient'altro;
+  rilanciando si riparte dal turno dopo;
+- importazione registrata, con l'id del file ignorato;
+- semi: nessuna collisione fra (partita, tentativo) per i tentativi 0–3 di
+  tutto lo storico; il tentativo 0 coincide con la derivazione originale.

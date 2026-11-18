@@ -1,11 +1,15 @@
 """
 Connessione PostgreSQL e helper per salvataggio/lettura partite.
 """
+import hashlib
 import json
 import os
 import weakref
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from sqlalchemy import (
-    CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, MetaData,
+    BigInteger, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, MetaData,
     PrimaryKeyConstraint, Table, Text, bindparam, create_engine, func, insert, text,
 )
 from sqlalchemy.engine import Engine
@@ -25,6 +29,58 @@ def get_engine() -> Engine:
     if _engine is None:
         _engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     return _engine
+
+
+# ── Connessione di contesto (spec 10.16) ─────────────────────────────────────
+# Dentro `transazione()` tutte le funzioni di questo modulo usano la stessa
+# connessione invece di aprirne una propria: una sequenza di chiamate (genera
+# un turno, simula, scrivi) diventa atomica e le letture vedono le scritture
+# non ancora committate. Fuori, ogni funzione apre la sua transazione come prima.
+_conn_attiva: ContextVar = ContextVar("conn_attiva", default=None)
+
+
+@contextmanager
+def _connessione():
+    conn = _conn_attiva.get()
+    if conn is not None:
+        yield conn
+        return
+    with get_engine().begin() as conn:
+        yield conn
+
+
+@dataclass
+class Transazione:
+    conn: object
+    annulla: bool = False       # True: rollback alla fine (anteprima)
+
+
+@contextmanager
+def transazione():
+    """Una transazione che tutte le funzioni di db.py condividono. Commit
+    all'uscita normale, rollback su eccezione o se `annulla` è impostato."""
+    if _conn_attiva.get() is not None:
+        raise RuntimeError("transazione annidata: le operazioni del simulatore non si compongono")
+    with get_engine().begin() as conn:
+        # schema pronto in una transazione propria: una DDL dentro un'anteprima
+        # verrebbe annullata, ma la cache di _ensure_origine la darebbe per fatta
+        _ensure_origine(conn)
+    with get_engine().connect() as conn:
+        tx = conn.begin()
+        t = Transazione(conn)
+        tok = _conn_attiva.set(conn)
+        try:
+            yield t
+        except BaseException:
+            tx.rollback()
+            raise
+        else:
+            if t.annulla:
+                tx.rollback()
+            else:
+                tx.commit()
+        finally:
+            _conn_attiva.reset(tok)
 
 
 # ── Origine del risultato (spec 10.15, migration 006) ───────────────────────
@@ -56,7 +112,51 @@ def _ensure_origine(conn) -> None:
                 "ALTER TABLE partite ADD CONSTRAINT ck_partite_origine "
                 "CHECK (origine IN ('manuale', 'motore', 'simulata_corretta'))"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_partite_origine ON partite (origine)"))
+    _ensure_registro(conn, colonne)
     _origine_verificata.add(conn.engine)
+
+
+def _ensure_registro(conn, colonne: set) -> None:
+    """Registro delle simulazioni, tentativi e provenienza delle partite, come
+    la migration 007 (idempotente)."""
+    _ensure_forze_tables(conn)
+    _meta_simulatore.create_all(conn, tables=[simulazioni, tentativi], checkfirst=True)
+    if "simulazione_id" not in colonne:
+        conn.execute(text("ALTER TABLE partite ADD COLUMN simulazione_id INTEGER REFERENCES simulazioni (id)"))
+    if "tentativo" not in colonne:
+        conn.execute(text("ALTER TABLE partite ADD COLUMN tentativo INTEGER"))
+    if conn.dialect.name == "postgresql":
+        conn.exec_driver_sql(SQL_REGISTRO_POSTGRES)
+
+
+# Vincolo di provenienza e registro non cancellabile (stesso testo nella migration 007).
+SQL_REGISTRO_POSTGRES = """
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_partite_provenienza'
+                 AND conrelid = 'partite'::regclass) THEN
+    ALTER TABLE partite ADD CONSTRAINT ck_partite_provenienza
+      CHECK (origine = 'manuale' OR simulazione_id IS NOT NULL);
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_partite_simulazione ON partite (simulazione_id);
+CREATE OR REPLACE FUNCTION simulazioni_registro() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.id = OLD.id AND NEW.creata = OLD.creata
+     AND NEW.operazione = OLD.operazione AND NEW.ambito = OLD.ambito
+     AND NEW.stima_id IS NOT DISTINCT FROM OLD.stima_id
+     AND NEW.cursori IS NOT DISTINCT FROM OLD.cursori
+     AND NEW.seme IS NOT DISTINCT FROM OLD.seme THEN
+    RETURN NEW;                       -- solo l'esito si aggiorna (turno dopo turno)
+  END IF;
+  RAISE EXCEPTION 'simulazioni è un registro: le righe non si cancellano né si riscrivono';
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS tr_simulazioni_registro ON simulazioni;
+CREATE TRIGGER tr_simulazioni_registro BEFORE UPDATE OR DELETE ON simulazioni
+  FOR EACH ROW EXECUTE FUNCTION simulazioni_registro();
+DROP TRIGGER IF EXISTS tr_simulazioni_registro_truncate ON simulazioni;
+CREATE TRIGGER tr_simulazioni_registro_truncate BEFORE TRUNCATE ON simulazioni
+  FOR EACH STATEMENT EXECUTE FUNCTION simulazioni_registro();
+"""
 
 
 def _dichiara_origine(df: pd.DataFrame, origine: str | None) -> pd.DataFrame:
@@ -99,9 +199,18 @@ def salva_partite(df_partite: pd.DataFrame, stagione: int, origine: str | None =
     if "giornata" in df.columns:
         df["giornata"] = df["giornata"].astype(str)
 
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_origine(conn)
+        # Provenienza: un id di simulazione letto da un file rimanda al registro
+        # di un altro database (o di prima di un ripristino), quindi non si
+        # conserva. Le righe del motore importate rimandano a una riga
+        # 'importazione' del registro di qui; il tentativo resta quello del file.
+        df = df.drop(columns=["simulazione_id"], errors="ignore")
+        df["simulazione_id"] = None
+        non_manuali = df["origine"] != MANUALE
+        if non_manuali.any():
+            df.loc[non_manuali, "simulazione_id"] = _registra(
+                conn, "importazione", {"stagione": stagione, "righe": int(non_manuali.sum())})
         conn.execute(text("DELETE FROM partite WHERE stagione = :s"), {"s": stagione})
         df.to_sql("partite", conn, if_exists="append", index=False)
     return len(df)
@@ -115,17 +224,12 @@ def leggi_partite(stagione: int | None = None) -> pd.DataFrame:
     Andate seguite da tutti i Ritorni).
     """
     from src.estrattore import GIORNATE_ORDER
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_origine(conn)
-    if stagione is None:
-        df = pd.read_sql("SELECT * FROM partite", engine)
-    else:
-        df = pd.read_sql(
-            "SELECT * FROM partite WHERE stagione = %(s)s",
-            engine,
-            params={"s": stagione},
-        )
+        if stagione is None:
+            df = pd.read_sql(text("SELECT * FROM partite"), conn)
+        else:
+            df = pd.read_sql(text("SELECT * FROM partite WHERE stagione = :s"), conn, params={"s": stagione})
 
     if not df.empty and "giornata" in df.columns:
         df["giornata"] = pd.Categorical(
@@ -144,16 +248,14 @@ def leggi_partite_per_stima() -> pd.DataFrame:
     """Le sole partite scritte a mano: è il dataset della stima (spec 10.15).
     Le generate dal motore e le generate poi corrette restano fuori, altrimenti
     una ri-stima imparerebbe dai propri output."""
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_origine(conn)
         return pd.read_sql(text("SELECT * FROM partite WHERE origine = :o"), conn, params={"o": MANUALE})
 
 
 def stagioni_presenti() -> list[int]:
     """Elenco delle stagioni già caricate nel DB."""
-    engine = get_engine()
-    with engine.connect() as conn:
+    with _connessione() as conn:
         result = conn.execute(text("SELECT DISTINCT stagione FROM partite ORDER BY stagione"))
         return [row[0] for row in result]
 
@@ -183,8 +285,7 @@ def sostituisci_partite_competizione(
         'WHERE stagione = :s AND "Competizione" = :c AND giornata IN :g'
     ).bindparams(bindparam("g", expanding=True))
 
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_origine(conn)
         conn.execute(del_stmt, {"s": stagione, "c": competizione, "g": giornate})
         df.to_sql("partite", conn, if_exists="append", index=False)
@@ -196,14 +297,20 @@ def aggiorna_risultato(partita_id: int, risultato: str) -> bool:
     modificato una riga. Origine: un risultato del motore corretto a mano
     diventa 'simulata_corretta' (resta fuori dalla stima); altrimenti
     'manuale'. Lo stesso testo di prima non cambia l'origine."""
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_origine(conn)
+        # Le colonne a destra di SET leggono i valori di prima dell'UPDATE.
+        # Un risultato del motore corretto tiene simulazione e tentativo (resta
+        # tracciabile); una partita manuale non ne ha.
         res = conn.execute(
             text("UPDATE partite SET "
                  "  origine = CASE WHEN risultato = :r THEN origine "
                  "                 WHEN origine IN ('motore', 'simulata_corretta') THEN 'simulata_corretta' "
                  "                 ELSE 'manuale' END, "
+                 "  simulazione_id = CASE WHEN risultato = :r OR origine IN ('motore', 'simulata_corretta') "
+                 "                        THEN simulazione_id ELSE NULL END, "
+                 "  tentativo = CASE WHEN risultato = :r OR origine IN ('motore', 'simulata_corretta') "
+                 "                   THEN tentativo ELSE NULL END, "
                  "  risultato = :r "
                  "WHERE id = :id"),
             {"r": risultato, "id": partita_id},
@@ -211,19 +318,227 @@ def aggiorna_risultato(partita_id: int, risultato: str) -> bool:
     return res.rowcount > 0
 
 
-def scrivi_risultati_motore(risultati: dict[int, str]) -> int:
-    """Risultati generati dal motore (id riga → testo): origine 'motore'.
-    Unico percorso con cui il motore scrive nel DB."""
+# ── Operazioni del simulatore (spec 10.16) ───────────────────────────────────
+# Ogni scrittura del simulatore passa da `operazione_motore`: una transazione
+# in cui, prima del commit, `_verifica_manuali` confronta lo stato delle
+# partite con quello iniziale. Si verifica il risultato, non l'intenzione: se
+# una partita manuale con risultato è stata modificata o cancellata, per
+# qualunque via (scrittura diretta, propagazione, invalidazione a cascata),
+# l'operazione viene annullata. Le funzioni che scrivono per il motore
+# rifiutano di lavorare fuori da un'operazione.
+_operazione_attiva: ContextVar = ContextVar("operazione_attiva", default=None)
+
+_COLONNE_ISTANTANEA = ('id', 'stagione', '"Competizione"', 'giornata', 'ordine', 'squadra_casa',
+                       'squadra_trasferta', 'risultato', 'campo', 'tipo', 'origine', 'tentativo',
+                       'simulazione_id')
+
+
+class ManualiToccate(RuntimeError):
+    """L'operazione modificherebbe o cancellerebbe partite scritte a mano."""
+    def __init__(self, partite: list[dict]):
+        super().__init__(f"{len(partite)} partite scritte a mano verrebbero modificate o cancellate")
+        self.partite = partite
+
+
+class ImprontaCambiata(RuntimeError):
+    """Lo stato è cambiato fra l'anteprima e la conferma."""
+
+
+class FuoriOperazione(RuntimeError):
+    """Scrittura del motore fuori da operazione_motore."""
+
+
+def scritta_a_mano(riga: dict) -> bool:
+    """Partita protetta: origine manuale e risultato non vuoto. Una manuale
+    vuota è uno slot di calendario, che il motore può riempire."""
+    return riga["origine"] == MANUALE and str(riga["risultato"] or "").strip() != ""
+
+
+def _istantanea(conn) -> dict[int, dict]:
+    righe = conn.execute(text(f"SELECT {', '.join(_COLONNE_ISTANTANEA)} FROM partite")).mappings().all()
+    return {int(r["id"]): dict(r) for r in righe}
+
+
+def _descrivi(r: dict, dopo: dict | None = None) -> dict:
+    d = {"id": int(r["id"]), "stagione": int(r["stagione"]), "competizione": r["Competizione"],
+         "giornata": r["giornata"], "casa": r["squadra_casa"], "trasferta": r["squadra_trasferta"],
+         "risultato": r["risultato"] or "", "origine": r["origine"]}
+    if dopo is not None:
+        d["risultato_dopo"] = dopo["risultato"] or ""
+    return d
+
+
+def _verifica_manuali(prima: dict[int, dict], dopo: dict[int, dict]) -> list[dict]:
+    """Partite scritte a mano (prima dell'operazione) che non sono più identiche."""
+    return [_descrivi(r) for i, r in prima.items() if scritta_a_mano(r) and dopo.get(i) != r]
+
+
+def conseguenze(prima: dict[int, dict], dopo: dict[int, dict]) -> dict:
+    """Che cosa l'operazione ha scritto, riscritto, azzerato, cancellato e
+    generato. Le simulate poi corrette a mano stanno in elenchi a parte."""
+    c = {k: [] for k in ("scritte", "riscritte", "azzerate", "cancellate_simulate", "cancellate_calendario",
+                         "generate", "modificate", "corrette_perse")}
+    for i, r in prima.items():
+        d = dopo.get(i)
+        if d == r or scritta_a_mano(r):
+            continue                       # le manuali toccate le riporta _verifica_manuali
+        vuota_prima, vuota_dopo = not (r["risultato"] or "").strip(), d is None or not (d["risultato"] or "").strip()
+        effetto = ("cancellata" if d is None else "azzerata" if vuota_dopo and not vuota_prima
+                   else "scritta" if vuota_prima and not vuota_dopo else "riscritta" if not vuota_dopo
+                   else "modificata")
+        if r["origine"] == SIMULATA_CORRETTA:
+            # contengono una correzione a mano: elenco a parte, con l'effetto
+            c["corrette_perse"].append({**_descrivi(r, d), "effetto": effetto})
+        elif effetto == "cancellata":
+            c["cancellate_simulate" if r["origine"] == MOTORE else "cancellate_calendario"].append(_descrivi(r))
+        else:
+            c[{"azzerata": "azzerate", "scritta": "scritte", "riscritta": "riscritte",
+               "modificata": "modificate"}[effetto]].append(_descrivi(r, d))
+    for i, d in dopo.items():
+        if i not in prima:
+            c["generate"].append(_descrivi(d))
+    return c
+
+
+@dataclass
+class Operazione:
+    conn: object
+    simulazione_id: int | None
+    anteprima: bool
+    prima: dict = field(repr=False, default_factory=dict)
+    conseguenze: dict | None = None
+
+
+def _registra(conn, operazione: str, ambito: dict, stima_id: int | None = None,
+              cursori: dict | None = None, seme: int | None = None) -> int:
+    r = conn.execute(insert(simulazioni).values(
+        operazione=operazione, ambito=json.dumps(ambito, sort_keys=True), stima_id=stima_id,
+        cursori=None if cursori is None else json.dumps(cursori, sort_keys=True), seme=seme))
+    return int(r.inserted_primary_key[0])
+
+
+def registra_simulazione(operazione: str, ambito: dict, stima_id: int | None = None,
+                         cursori: dict | None = None, seme: int | None = None) -> int:
+    """Riga del registro in una transazione propria (simulazione di una
+    stagione: i turni la richiamano, uno per transazione)."""
+    with _connessione() as conn:
+        _ensure_origine(conn)
+        return _registra(conn, operazione, ambito, stima_id, cursori, seme)
+
+
+def impronta_stato(parametri: dict) -> str:
+    """Impronta degli input di un'operazione: parametri, partite, tentativi e
+    forze. Stessa impronta = stesso esito (il motore è deterministico)."""
+    with _connessione() as conn:
+        _ensure_origine(conn)
+        h = hashlib.sha256(json.dumps(parametri, sort_keys=True, default=str).encode())
+        for r in sorted(_istantanea(conn).items()):
+            h.update(json.dumps(r, sort_keys=True, default=str).encode())
+        for r in conn.execute(text("SELECT chiave, ultimo FROM tentativi ORDER BY chiave")).fetchall():
+            h.update(json.dumps(list(r)).encode())
+        for r in _leggi_forze(conn):
+            h.update(json.dumps({k: r[k] for k in ("squadra_id", "stagione", "att", "dif", "centrocampo")},
+                                sort_keys=True, default=str).encode())
+        return h.hexdigest()
+
+
+@contextmanager
+def operazione_motore(operazione: str, ambito: dict, *, anteprima: bool = False,
+                      simulazione_id: int | None = None, stima_id: int | None = None,
+                      cursori: dict | None = None, seme: int | None = None):
+    """Unico ingresso delle scritture del simulatore. Registra l'operazione
+    (o usa `simulazione_id` già registrato), esegue il blocco, calcola le
+    conseguenze, verifica le partite manuali e fa commit; in anteprima annulla."""
+    with transazione() as t:
+        prima = _istantanea(t.conn)
+        sid = simulazione_id if simulazione_id is not None else _registra(
+            t.conn, operazione, ambito, stima_id, cursori, seme)
+        op = Operazione(t.conn, sid, anteprima, prima)
+        tok = _operazione_attiva.set(op)
+        try:
+            yield op
+            dopo = _istantanea(t.conn)
+            toccate = _verifica_manuali(prima, dopo)
+            if toccate:
+                raise ManualiToccate(toccate)
+            op.conseguenze = conseguenze(prima, dopo)
+            if not anteprima:
+                # esito cumulato: una stagione aggiorna la stessa riga turno dopo turno
+                vecchio = t.conn.execute(text("SELECT esito FROM simulazioni WHERE id = :i"), {"i": sid}).scalar()
+                esito = json.loads(vecchio) if vecchio else {}
+                for k, v in op.conseguenze.items():
+                    esito[k] = esito.get(k, 0) + len(v)
+                t.conn.execute(text("UPDATE simulazioni SET esito = :e WHERE id = :i"),
+                               {"e": json.dumps(esito, sort_keys=True), "i": sid})
+            t.annulla = anteprima
+        finally:
+            _operazione_attiva.reset(tok)
+
+
+def _op() -> Operazione:
+    op = _operazione_attiva.get()
+    if op is None:
+        raise FuoriOperazione("il motore scrive solo dentro db.operazione_motore")
+    return op
+
+
+def leggi_tentativo(chiave: str) -> int:
+    """Ultimo tentativo usato per la chiave, −1 se mai usata (non scrive)."""
+    v = _op().conn.execute(text("SELECT ultimo FROM tentativi WHERE chiave = :k"), {"k": chiave}).scalar()
+    return -1 if v is None else int(v)
+
+
+def prossimo_tentativo(chiave: str) -> int:
+    """Tentativo successivo per una chiave (partita o sorteggio). Il contatore
+    sopravvive alla cancellazione delle partite: dopo un annullamento la
+    nuova estrazione è comunque diversa dalle precedenti."""
+    conn = _op().conn
+    ultimo = conn.execute(text("SELECT ultimo FROM tentativi WHERE chiave = :k"), {"k": chiave}).scalar()
+    nuovo = 0 if ultimo is None else int(ultimo) + 1
+    conn.execute(text("INSERT INTO tentativi (chiave, ultimo) VALUES (:k, :u) "
+                      "ON CONFLICT (chiave) DO UPDATE SET ultimo = excluded.ultimo"), {"k": chiave, "u": nuovo})
+    return nuovo
+
+
+def scrivi_risultati_motore(risultati: dict[int, tuple[str, int]]) -> int:
+    """Risultati generati dal motore (id riga → (testo, tentativo)): origine
+    'motore', con la simulazione che li ha prodotti. Unico percorso con cui il
+    motore scrive risultati; solo dentro operazione_motore."""
+    op = _op()
     if not risultati:
         return 0
-    engine = get_engine()
-    with engine.begin() as conn:
-        _ensure_origine(conn)
-        res = conn.execute(
-            text("UPDATE partite SET risultato = :r, origine = 'motore' WHERE id = :id"),
-            [{"r": r, "id": i} for i, r in risultati.items()],
-        )
+    res = op.conn.execute(
+        text("UPDATE partite SET risultato = :r, origine = 'motore', tentativo = :t, simulazione_id = :s "
+             "WHERE id = :id"),
+        [{"r": r, "t": t, "s": op.simulazione_id, "id": i} for i, (r, t) in risultati.items()],
+    )
     return res.rowcount
+
+
+def azzera_risultati(ids: list[int]) -> int:
+    """Risultati del motore (anche corretti) tornati slot di calendario. Solo
+    dentro operazione_motore; una manuale con risultato fa fallire la verifica."""
+    if not ids:
+        return 0
+    stmt = text("UPDATE partite SET risultato = '', origine = 'manuale', tentativo = NULL, "
+                "simulazione_id = NULL WHERE id IN :ids").bindparams(bindparam("ids", expanding=True))
+    return _op().conn.execute(stmt, {"ids": list(ids)}).rowcount
+
+
+def elimina_giornate(stagione: int, competizione: str | None = None, giornate: list[str] | None = None) -> int:
+    """Cancella le partite di giornate generate (turni successivi da rifare),
+    di una competizione intera, o di una stagione intera. Solo dentro
+    operazione_motore."""
+    conn = _op().conn
+    sql, p = "DELETE FROM partite WHERE stagione = :s", {"s": stagione}
+    if competizione is not None:
+        sql, p["c"] = sql + ' AND "Competizione" = :c', competizione
+    if giornate is not None:
+        if not giornate:
+            return 0
+        stmt = text(sql + " AND giornata IN :g").bindparams(bindparam("g", expanding=True))
+        return conn.execute(stmt, {**p, "g": list(giornate)}).rowcount
+    return conn.execute(text(sql), p).rowcount
 
 
 def info_partite(ids: list[int]) -> list[dict]:
@@ -231,11 +546,10 @@ def info_partite(ids: list[int]) -> list[dict]:
     vengono semplicemente omesse)."""
     if not ids:
         return []
-    engine = get_engine()
     stmt = text(
         'SELECT id, stagione, "Competizione", giornata FROM partite WHERE id IN :ids'
     ).bindparams(bindparam("ids", expanding=True))
-    with engine.connect() as conn:
+    with _connessione() as conn:
         rows = conn.execute(stmt, {"ids": ids}).mappings().all()
     return [dict(r) for r in rows]
 
@@ -244,8 +558,7 @@ def elimina_partite_competizione(stagione: int, competizione: str) -> int:
     """Elimina tutte le partite di una competizione per una stagione
     (usato per invalidare SuperCup/Cup of 10 quando cambia un risultato
     a monte). Ritorna il numero di righe eliminate."""
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         res = conn.execute(
             text('DELETE FROM partite WHERE stagione = :s AND "Competizione" = :c'),
             {"s": stagione, "c": competizione},
@@ -255,15 +568,37 @@ def elimina_partite_competizione(stagione: int, competizione: str) -> int:
 
 def partite_giornata(stagione: int, competizione: str, giornata: str) -> list[dict]:
     """Tutte le partite di una giornata/competizione/stagione (per ordine)."""
-    engine = get_engine()
     stmt = text(
         'SELECT id, ordine, squadra_casa, squadra_trasferta, risultato, campo '
         'FROM partite '
         'WHERE stagione = :s AND "Competizione" = :c AND giornata = :g'
     )
-    with engine.connect() as conn:
+    with _connessione() as conn:
         rows = conn.execute(stmt, {"s": stagione, "c": competizione, "g": giornata}).mappings().all()
     return [dict(r) for r in rows]
+
+
+def righe_partite(stagione: int | None = None, competizione: str | None = None,
+                  giornate: list[str] | None = None, ids: list[int] | None = None) -> list[dict]:
+    """Righe complete (origine e provenienza incluse), senza la conversione
+    delle giornate di leggi_partite: per gli endpoint del simulatore."""
+    cond, p = [], {}
+    if stagione is not None:
+        cond.append("stagione = :s"); p["s"] = stagione
+    if competizione is not None:
+        cond.append('"Competizione" = :c'); p["c"] = competizione
+    if giornate is not None:
+        cond.append("giornata IN :g"); p["g"] = list(giornate) or [""]
+    if ids is not None:
+        cond.append("id IN :ids"); p["ids"] = list(ids) or [-1]
+    stmt = text("SELECT * FROM partite" + (" WHERE " + " AND ".join(cond) if cond else "") + " ORDER BY id")
+    if giornate is not None:
+        stmt = stmt.bindparams(bindparam("g", expanding=True))
+    if ids is not None:
+        stmt = stmt.bindparams(bindparam("ids", expanding=True))
+    with _connessione() as conn:
+        _ensure_origine(conn)
+        return [dict(r) for r in conn.execute(stmt, p).mappings().all()]
 
 
 def sostituisci_squadra_partita(partita_id: int, vecchia: str, nuova: str) -> bool:
@@ -271,8 +606,7 @@ def sostituisci_squadra_partita(partita_id: int, vecchia: str, nuova: str) -> bo
     squadra_trasferta, qualunque sia) e azzera il risultato. Aggiorna anche
     `campo` se coincideva col nome della vecchia squadra (partite non neutre).
     True se ha modificato una riga."""
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_origine(conn)
         res = conn.execute(
             text(
@@ -281,7 +615,8 @@ def sostituisci_squadra_partita(partita_id: int, vecchia: str, nuova: str) -> bo
                 "  squadra_trasferta = CASE WHEN squadra_trasferta = :vecchia THEN :nuova ELSE squadra_trasferta END, "
                 "  campo = CASE WHEN campo = :vecchia THEN :nuova ELSE campo END, "
                 "  risultato = '', "
-                "  origine = 'manuale' "   # risultato azzerato: torna slot del calendario
+                "  origine = 'manuale', "   # risultato azzerato: torna slot del calendario
+                "  tentativo = NULL, simulazione_id = NULL "
                 "WHERE id = :id"
             ),
             {"vecchia": vecchia, "nuova": nuova, "id": partita_id},
@@ -305,8 +640,7 @@ def _ensure_generazione_table(conn) -> None:
 def template_recenti(limit: int = 5) -> list[int]:
     """Indici dei template usati nelle ultime `limit` stagioni generate,
     ordinati dalla più vecchia alla più recente."""
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_generazione_table(conn)
         rows = conn.execute(
             text(
@@ -320,8 +654,7 @@ def template_recenti(limit: int = 5) -> list[int]:
 
 def registra_template(stagione: int, template_idx: int) -> None:
     """Memorizza (o aggiorna) quale template è stato usato per una stagione."""
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_generazione_table(conn)
         conn.execute(
             text(
@@ -360,8 +693,7 @@ def sincronizza_squadre() -> list[dict]:
     """Crea la tabella `squadre` se manca, la popola dal registro
     (`squadre.json`) e ritorna l'elenco {id, nome} ordinato per id."""
     from src.squadre import RegistroSquadre
-    engine = get_engine()
-    with engine.begin() as conn:
+    with _connessione() as conn:
         _ensure_squadre_table(conn)
         _seed_squadre(conn, RegistroSquadre.da_file())
         rows = conn.execute(text("SELECT id, nome FROM squadre ORDER BY id")).mappings().all()
@@ -421,6 +753,35 @@ stima_corrente = Table(
     Column("stima_id", Integer, ForeignKey("stime_modello.id"), nullable=False),
     Column("impostata", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
     CheckConstraint("id = 1", name="ck_stima_corrente_unica"),
+)
+
+# Registro delle operazioni del simulatore (spec 10.16, migration 007): mai
+# cancellato, come stime_modello. Le partite annullate tornano vuote, la riga
+# che le aveva prodotte resta con stima, cursori e seme; anche gli
+# annullamenti e le importazioni vi sono registrati. Su Postgres un trigger
+# impedisce cancellazioni e riscritture (si aggiorna solo l'esito).
+simulazioni = Table(
+    "simulazioni", _meta_simulatore,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("creata", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    Column("operazione", Text, nullable=False),
+    Column("stima_id", Integer, ForeignKey("stime_modello.id")),
+    Column("cursori", Text),            # JSON, posizione dei cursori della distribuzione
+    Column("seme", BigInteger),
+    Column("ambito", Text, nullable=False),   # JSON: stagione, competizione, giornata, id
+    Column("esito", Text),                    # JSON: conteggi delle conseguenze
+    CheckConstraint("operazione IN ('simula_partita', 'simula_giornata', 'simula_stagione', "
+                    "'annulla_giornata', 'annulla_stagione', 'importazione')", name="ck_simulazioni_operazione"),
+)
+
+# Ultimo tentativo usato per chiave (partita o sorteggio di un turno): non si
+# cancella con le partite, così un'estrazione rifatta dopo un annullamento è
+# nuova e non la ripetizione della precedente.
+tentativi = Table(
+    "tentativi", _meta_simulatore,
+    Column("chiave", Text, primary_key=True),
+    Column("ultimo", Integer, nullable=False),
+    CheckConstraint("ultimo >= 0", name="ck_tentativi_ultimo"),
 )
 
 # Serve solo a risolvere la chiave esterna: la tabella la crea _ensure_squadre_table.
@@ -576,35 +937,35 @@ def _leggi_stima(conn, stima_id: int | None = None) -> dict | None:
 
 
 def salva_stima(record: dict, righe: list[dict], note: str | None = None, corrente: bool = True) -> int:
-    with get_engine().begin() as conn:
+    with _connessione() as conn:
         return _salva_stima(conn, record, righe, note, corrente)
 
 
 def attiva_stima(stima_id: int, righe: list[dict]) -> None:
-    with get_engine().begin() as conn:
+    with _connessione() as conn:
         _attiva_stima(conn, stima_id, righe)
 
 
 def stima_corrente_id() -> int | None:
-    with get_engine().begin() as conn:
+    with _connessione() as conn:
         return _stima_corrente_id(conn)
 
 
 def leggi_forze(stagione: int | None = None) -> list[dict]:
-    with get_engine().begin() as conn:
+    with _connessione() as conn:
         return _leggi_forze(conn, stagione)
 
 
 def imposta_manuale(squadra_id: int, stagione: int, att=_NON_TOCCARE, dif=_NON_TOCCARE) -> bool:
-    with get_engine().begin() as conn:
+    with _connessione() as conn:
         return _imposta_manuale(conn, squadra_id, stagione, att, dif)
 
 
 def imposta_centrocampo(squadra_id: int, valore: float) -> int:
-    with get_engine().begin() as conn:
+    with _connessione() as conn:
         return _imposta_centrocampo(conn, squadra_id, valore)
 
 
 def leggi_stima(stima_id: int | None = None) -> dict | None:
-    with get_engine().begin() as conn:
+    with _connessione() as conn:
         return _leggi_stima(conn, stima_id)

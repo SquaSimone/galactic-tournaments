@@ -21,6 +21,9 @@ Determinismo (invariante documentato, spec 10.15):
   competizione, giornata (turno e andata/ritorno), id delle due squadre. Mai
   hash() di Python, mai l'id della riga o la posizione in una lista: simulare
   una partita, una giornata o una stagione intera dà gli stessi risultati;
+- il tentativo (spec 10.16) entra nel testo dell'hash dal numero 1 in poi: il
+  tentativo 0 è la derivazione originale, una risimulazione usa il tentativo
+  successivo e dà un'estrazione nuova, riproducibile a sua volta;
 - ogni partita consuma sempre 6 uniformi nello stesso ordine: x, y | x,
   gol supplementari casa, trasferta | casa, vincitore dei rigori, serie;
 - si estrae x dalla marginale (0, 1, 2, …) e poi y dato x, per inversione della
@@ -65,6 +68,7 @@ class PartitaDaSimulare:
     trasferta: int
     lc: float            # medie al 90' (ForzeStagione.medie)
     lt: float
+    tentativo: int = 0   # entra nel seme dal numero 1 in poi; non fa parte della chiave
 
     @property
     def chiave(self) -> tuple:
@@ -160,9 +164,9 @@ class ForzeStagione:
                 math.exp(self.mu + self.att[trasferta] - self.dif[casa] - self.h_dif * h + o))
 
     def partita(self, stagione: int, competizione: str, giornata: str, casa: int, trasferta: int,
-                neutro: bool) -> PartitaDaSimulare:
+                neutro: bool, tentativo: int = 0) -> PartitaDaSimulare:
         lc, lt = self.medie(casa, trasferta, neutro, competizione, giornata)
-        return PartitaDaSimulare(stagione, competizione, giornata, casa, trasferta, lc, lt)
+        return PartitaDaSimulare(stagione, competizione, giornata, casa, trasferta, lc, lt, tentativo)
 
 
 # ── Rigori ───────────────────────────────────────────────────────────────────
@@ -254,7 +258,12 @@ def seme_partita(seme: int, p: PartitaDaSimulare) -> np.random.Generator:
     """Generatore della partita da identificativi stabili (vedi docstring)."""
     if seme < 0:
         raise ValueError("il seme è un intero non negativo")
-    testo = "\x1f".join([str(p.stagione), p.competizione, p.giornata, str(p.casa), str(p.trasferta)])
+    if p.tentativo < 0:
+        raise ValueError("il tentativo è un intero non negativo")
+    campi = [str(p.stagione), p.competizione, p.giornata, str(p.casa), str(p.trasferta)]
+    if p.tentativo > 0:
+        campi.append(f"tentativo={p.tentativo}")
+    testo = "\x1f".join(campi)
     parole = np.frombuffer(hashlib.sha256(testo.encode("utf-8")).digest(), dtype="<u4")
     return np.random.Generator(np.random.PCG64(np.random.SeedSequence([int(seme), *map(int, parole)])))
 
