@@ -5,17 +5,20 @@ corrente, forze per stagione, simulazione di righe della tabella `partite`.
 Nessuna scrittura qui: i tentativi e i risultati passano da db (dentro
 `db.operazione_motore`), gli endpoint decidono che cosa simulare.
 
-Forze di una stagione non stimata (per esempio la 13): quelle dell'ultima
-stagione stimata, cioè la media della passeggiata casuale (innovazione ε = 0).
-I valori manuali si prendono solo dalle righe di forze_squadra della stagione
-simulata, mai da quelle della stagione da cui le forze vengono copiate. È un
-valore provvisorio finché il cursore di deriva (spec 10.16) non esiste.
+Forze di una stagione (spec 10.17), in quest'ordine: valore manuale della
+stagione; valore stimato, se la stima corrente copre la stagione; forza
+effettiva della stagione prima + cursore · σ · z, con z lo spostamento
+normale standard estratto e salvato (`RisolutoreForze`). Senza estrazione la
+deriva è nulla e lo si dichiara. σ = s·√φ della stima corrente.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
+
+import numpy as np
 
 import src.db as db
 from src.simulazione.dati import RisultatoNonValido, carica_partite, giornata_andata, parse_risultato
@@ -26,6 +29,11 @@ from src.squadre import RegistroSquadre, SquadraSconosciuta
 
 CURSORI_PREDEFINITI = {"conteggi": 1.0, "scarto": 1.0, "eliminazioni": 1.0}
 SEME_PREDEFINITO = 0
+CURSORE_DERIVA_NEUTRO = 1.0      # 1 = ampiezza stimata della passeggiata casuale
+CURSORE_DERIVA_MAX = 3.0
+# Livello dei gol (spec 10.17): ritorno verso la media storica. ρ è scelto per
+# come si comporta estrapolando, non stimato (con 12 stagioni se(ρ) ≈ 0,23).
+RHO_LIVELLO = 0.6
 
 
 class SimulazioneNonPossibile(ValueError):
@@ -47,28 +55,180 @@ def seme_sorteggio(seme: int, stagione: int, competizione: str, turno: str, tent
     return int.from_bytes(hashlib.sha256(testo.encode("utf-8")).digest()[:8], "little")
 
 
+def sigma_deriva(stima: StimaDinamica) -> float:
+    """Deviazione standard dell'innovazione per componente (att o dif) a una
+    stagione: s·√φ, con s la scala dell'obiettivo non riscalato (s² = σ²/φ).
+    Mai s·m: il moltiplicatore descrive una riorganizzazione avvenuta."""
+    return float(stima.penalita.s * math.sqrt(stima.phi))
+
+
+def estrai_z(seme: int, stagione: int, tentativo: int, squadre) -> dict[int, tuple[float, float]]:
+    """Spostamenti normali standard (att, dif) per squadra, centrati sulla
+    media delle squadre e riscalati di √(K/(K−1)), così che la varianza di
+    ogni spostamento resti 1 dopo il centraggio. Squadre in ordine di id, seme
+    da identificativi stabili."""
+    if tentativo < 0 or seme < 0:
+        raise ValueError("seme e tentativo sono interi non negativi")
+    ordine = sorted(int(q) for q in squadre)
+    k = len(ordine)
+    if k < 2:
+        raise ValueError("servono almeno due squadre")
+    testo = json.dumps(["deriva", stagione, tentativo])
+    parole = np.frombuffer(hashlib.sha256(testo.encode("utf-8")).digest(), dtype="<u4")
+    g = np.random.Generator(np.random.PCG64(np.random.SeedSequence([int(seme), *map(int, parole)])))
+    z = g.standard_normal((2, k))
+    z = (z - z.mean(axis=1, keepdims=True)) * math.sqrt(k / (k - 1))
+    return {q: (float(z[0, i]), float(z[1, i])) for i, q in enumerate(ordine)}
+
+
+def parametri_livello(stima: StimaDinamica, rho: float = RHO_LIVELLO) -> dict:
+    """Ritorno verso la media per μ: media storica μ̄, dispersione fra
+    stagioni τ al netto della componente campionaria (momenti, covarianza di
+    Laplace completa), innovazione τ·√(1−ρ²): la deviazione stazionaria è τ
+    per costruzione."""
+    mu = np.asarray(stima.mu, dtype=float)
+    S = len(mu)
+    V = np.asarray(stima.cov)[:S, :S]
+    L = np.eye(S) - np.ones((S, S)) / S
+    d = L @ mu
+    tau2 = (float(d @ d) - float(np.trace(L @ V @ L.T))) / S
+    tau = math.sqrt(max(tau2, 0.0))
+    return {"mu_medio": float(mu.mean()), "tau": tau, "rho": rho, "sigma": tau * math.sqrt(1 - rho ** 2)}
+
+
+def estrai_livello(seme: int, stagione: int, tentativo: int) -> float:
+    """Dado del livello dei gol per una stagione (normale standard)."""
+    testo = json.dumps(["deriva-livello", stagione, tentativo])
+    parole = np.frombuffer(hashlib.sha256(testo.encode("utf-8")).digest(), dtype="<u4")
+    return float(np.random.Generator(np.random.PCG64(np.random.SeedSequence([int(seme), *map(int, parole)])))
+                 .standard_normal())
+
+
+@dataclass
+class RisolutoreForze:
+    """Forze effettive per stagione, dalla stima corrente, da forze_squadra e
+    dalla deriva. Lo usano il motore e il pannello, allo stesso modo."""
+    stima: StimaDinamica
+    stima_id: int
+    righe: dict          # (stagione, squadra_id) → riga di forze_squadra
+    deriva: dict         # stagione → cursore ed estrazione in uso
+    _cache: dict = field(default_factory=dict, repr=False)
+
+    @classmethod
+    def da_db(cls, rec: dict | None = None) -> "RisolutoreForze":
+        rec = rec if rec is not None else db.leggi_stima()
+        if rec is None:
+            raise SimulazioneNonPossibile("nessuna stima corrente: eseguire python -m src.simulazione.salva_stima")
+        righe = {(int(r["stagione"]), int(r["squadra_id"])): r for r in db.leggi_forze()}
+        return cls(stima_da_record(rec), int(rec["id"]), righe, db.leggi_deriva())
+
+    @property
+    def ultima_stimata(self) -> int:
+        return max(self.stima.stagioni)
+
+    @property
+    def sigma(self) -> float:
+        return sigma_deriva(self.stima)
+
+    @property
+    def livello(self) -> dict:
+        if "_livello" not in self._cache:
+            self._cache["_livello"] = parametri_livello(self.stima)
+        return self._cache["_livello"]
+
+    def gol_attesi(self, stagione: int) -> float:
+        """Gol attesi per partita a forze medie, con il campo di casa."""
+        mu = self.risolvi(stagione)["mu"]
+        return math.exp(mu + self.stima.h_att) + math.exp(mu - self.stima.h_dif)
+
+    def risolvi(self, stagione: int) -> dict:
+        """{att, dif: {squadra: valore}, mu, provenienza: {squadra: ...}, deriva}."""
+        if stagione in self._cache:
+            return self._cache[stagione]
+        if stagione < min(self.stima.stagioni):
+            raise SimulazioneNonPossibile(f"la stagione {stagione} precede la prima stimata")
+        if stagione in self.stima.stagioni:
+            i = self.stima.stagioni.index(stagione)
+            att = {q: float(self.stima.att[i, j]) for j, q in enumerate(self.stima.squadre)}
+            dif = {q: float(self.stima.dif[i, j]) for j, q in enumerate(self.stima.squadre)}
+            mu, prov, deriva = float(self.stima.mu[i]), {q: "stimata" for q in att}, None
+        else:
+            prec = self.risolvi(stagione - 1)
+            d = self.deriva.get(stagione)
+            k = float(d["cursore"]) if d else 0.0
+            att, dif, prov = {}, {}, {}
+            for q in prec["att"]:
+                r = self.righe.get((stagione, q)) or {}
+                za, zd = (r.get("z_att") or 0.0, r.get("z_dif") or 0.0) if d else (0.0, 0.0)
+                att[q] = prec["att"][q] + k * self.sigma * za
+                dif[q] = prec["dif"][q] + k * self.sigma * zd
+                prov[q] = "estratta" if d else "precedente"
+            # livello: ritorno verso la media, μ_s = μ̄ + ρ(μ_{s−1} − μ̄) + k_l·σ_μ·z_l
+            lv = self.livello
+            k_l = float(d["cursore_livello"]) if d else 0.0
+            z_l = float(d["z_livello"]) if d else 0.0
+            mu = lv["mu_medio"] + lv["rho"] * (prec["mu"] - lv["mu_medio"]) + k_l * lv["sigma"] * z_l
+            deriva = ({"estrazione_id": d["estrazione_id"], "tentativo": d["tentativo"], "cursore": k,
+                       "cursore_livello": k_l, "z_livello": z_l, "stagione_base": stagione - 1} if d else None)
+        for q in att:
+            r = self.righe.get((stagione, q)) or {}
+            if r.get("att_manuale") is not None:
+                att[q] = float(r["att_manuale"])
+            if r.get("dif_manuale") is not None:
+                dif[q] = float(r["dif_manuale"])
+            if r.get("att_manuale") is not None or r.get("dif_manuale") is not None:
+                prov[q] = "manuale"
+        out = {"att": att, "dif": dif, "mu": mu, "provenienza": prov, "deriva": deriva}
+        self._cache[stagione] = out
+        return out
+
+    def forze_stagione(self, stagione: int) -> ForzeStagione:
+        r = self.risolvi(stagione)
+        s = self.stima
+        return ForzeStagione(r["mu"], s.h_att, s.h_dif, r["att"], r["dif"], s.tetto_rotazione,
+                             s.c_rotazione, s.forma_rotazione)
+
+    def descrizione(self, stagione: int) -> dict:
+        """Che forze usa una stagione, da dichiarare nelle risposte."""
+        r = self.risolvi(stagione)
+        if stagione <= self.ultima_stimata:
+            return {"stagione": stagione, "origine": "stima", "stima_id": self.stima_id}
+        d = r["deriva"]
+        out = {"stagione": stagione, "origine": "deriva", "stima_id": self.stima_id,
+               "ultima_stagione_stimata": self.ultima_stimata, "estrazione": d,
+               "livello": {"mu": r["mu"], "gol_attesi": self.gol_attesi(stagione), **self.livello}}
+        if d is None:
+            out["nota"] = (f"nessuna estrazione per la stagione {stagione}: forze uguali a quelle della "
+                           f"stagione {stagione - 1} (deriva nulla) e livello dei gol al valore atteso del "
+                           "ritorno verso la media (nessuna innovazione). Crea la stagione nel pannello per estrarla.")
+        return out
+
+
 @dataclass
 class ContestoMotore:
     motore: Motore
-    stima: StimaDinamica
-    stima_id: int
+    forze_risolte: RisolutoreForze
     cursori: dict
     seme: int
     registro: RegistroSquadre
-    _forze: dict = field(default_factory=dict, repr=False)
+
+    @property
+    def stima_id(self) -> int:
+        return self.forze_risolte.stima_id
 
     def forze(self, stagione: int) -> ForzeStagione:
-        if stagione not in self._forze:
-            stimate = [s for s in self.stima.stagioni if s <= stagione]
-            if not stimate:
-                raise SimulazioneNonPossibile(f"nessuna stagione stimata fino alla {stagione}")
-            manuali = {r["squadra_id"]: (r["att_manuale"], r["dif_manuale"])
-                       for r in db.leggi_forze(stagione) if r["modificato"]}
-            self._forze[stagione] = ForzeStagione.da_stima(self.stima, max(stimate), manuali)
-        return self._forze[stagione]
+        return self.forze_risolte.forze_stagione(stagione)
 
     def parametri(self) -> dict:
         return {"stima_id": self.stima_id, "cursori": self.cursori, "seme": self.seme}
+
+    def cursori_registro(self) -> dict:
+        """Cursori della distribuzione e deriva in uso: ciò che il registro
+        deve tenere per poter rifare una simulazione."""
+        deriva = {str(s): {"estrazione_id": d["estrazione_id"], "cursore": d["cursore"],
+                           "cursore_livello": d["cursore_livello"]}
+                  for s, d in sorted(self.forze_risolte.deriva.items())}
+        return {**self.cursori, "deriva": deriva}
 
 
 def contesto_motore(cursori: dict | None = None, seme: int | None = None) -> ContestoMotore:
@@ -79,6 +239,8 @@ def contesto_motore(cursori: dict | None = None, seme: int | None = None) -> Con
         modello, d = distribuzione_corrente(rec)
     except DistribuzioneAssente as exc:
         raise SimulazioneNonPossibile(str(exc)) from exc
+    if cursori is None:
+        cursori = db.leggi_impostazioni()            # posizione salvata dal pannello
     fuori = set(cursori or {}) - set(CURSORI_PREDEFINITI)
     if fuori:
         raise SimulazioneNonPossibile(f"cursori sconosciuti: {sorted(fuori)}")
@@ -93,7 +255,7 @@ def contesto_motore(cursori: dict | None = None, seme: int | None = None) -> Con
     storico = carica_partite(db.leggi_partite_per_stima().to_dict("records"))
     motore = Motore(modello, d["supplementari"]["r"], d["supplementari"]["kappa_tie"],
                     SerieRigori.dallo_storico(storico))
-    return ContestoMotore(motore, stima_da_record(rec), int(rec["id"]), c, seme, RegistroSquadre.da_file())
+    return ContestoMotore(motore, RisolutoreForze.da_db(rec), c, seme, RegistroSquadre.da_file())
 
 
 def _neutro(riga: dict) -> bool:

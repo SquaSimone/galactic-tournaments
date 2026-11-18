@@ -1100,15 +1100,17 @@ Altri comportamenti:
 - Una competizione che non può andare avanti è riportata in `ferme`, con il
   messaggio del generatore.
 
-**Forze di una stagione non stimata (per esempio la 13).**
+**Forze di una stagione non stimata (per esempio la 13).** *Superato da
+10.17.*
 
 - Si usano le forze dell'ultima stagione stimata. È l'innovazione ε = 0, cioè
-  il valore atteso della passeggiata casuale senza deriva.
-- I valori manuali si prendono solo dalle righe di `forze_squadra` della
-  stagione simulata. Applicare alla 13 i manuali della 12 vorrebbe dire
-  modificare il passato per prevedere il futuro.
-- È un valore provvisorio: lo zero dipende solo dal fatto che il pannello non
-  esiste ancora.
+  il valore atteso della passeggiata casuale senza deriva. Oggi è il caso
+  "senza estrazione" di 10.17, dichiarato nelle risposte.
+- La regola "i manuali della 12 non si applicano alla 13" è superata
+  dall'ordine di precedenza di 10.17: la 13 parte dalla forza *effettiva* della
+  12, manuali compresi. Una stagione stimata non si simula (le sue partite sono
+  scritte a mano), quindi un valore manuale su di essa può avere effetto solo
+  sulle stagioni dopo.
 
 **Cursore di deriva: requisito, non rifinitura.** Senza deriva, simulando più
 stagioni in avanti le forze resterebbero ferme e la gerarchia si
@@ -1208,3 +1210,236 @@ temporaneo):
 - importazione registrata, con l'id del file ignorato;
 - semi: nessuna collisione fra (partita, tentativo) per i tentativi 0–3 di
   tutto lo storico; il tentativo 0 coincide con la derivazione originale.
+
+### 10.17 Pannello delle forze e deriva (deliverable 5)
+
+Decisioni confermate da Simone e dal revisore (18/11/2026). Codice in
+`backend/src/simulazione/pannello.py` (endpoint), `servizio.RisolutoreForze`
+(forze effettive, le stesse per motore e pannello) e `db.py`; migration 008.
+
+**Si salva il dado, non la forza.** Per una stagione non stimata si salva, per
+squadra, lo spostamento normale standard estratto (z_att, z_dif in
+`forze_squadra`). La forza si ricostruisce quando serve:
+
+  forza_s = forza effettiva_{s−1} + cursore_s · σ · z_s, per attacco e difesa
+
+Così restano separate tre cose: da dove si parte, quanto il mondo può
+cambiare, come è caduto il dado.
+
+- Una nuova stima che sposta la stagione 12 sposta anche la 13, senza
+  riestrarre.
+- Muovere il cursore riscala la stessa estrazione: stesso mondo, più o meno
+  mobile.
+
+**Ordine di precedenza** per squadra e stagione:
+
+1. il valore manuale della stagione;
+2. il valore stimato, se la stima corrente copre la stagione;
+3. la forza effettiva della stagione prima più la deriva estratta.
+
+Conseguenze:
+
+- Una correzione a mano nella 13 passa alla 14, che parte dalla forza
+  effettiva della 13: "il caso propone, tu disponi".
+- Lo stesso vale per l'ultima stagione stimata: un manuale sulla 12 passa alla
+  13 (supera la regola di 10.16). Non cambia il passato, perché le partite
+  della 12 sono scritte a mano e restano come sono; se non passasse, una
+  correzione sulla 12 sarebbe inerte. Un manuale su una stagione stimata che
+  non è l'ultima non ha effetto su nessuna simulazione, perché la stagione
+  dopo usa la propria stima.
+- *Avviso di propagazione.* Il pannello mostra, per la stagione che si
+  modifica, a quali stagioni arriva la modifica, con l'elenco
+  (`propagazione` in `GET /api/forze` e nella risposta della modifica). Una
+  modifica che non arriva da nessuna parte lo dice. Altrimenti Simone potrebbe
+  correggere la 12 pensando di sistemare il passato e ritrovarsi la 13
+  cambiata.
+- *Interazione con il filtro `origine`, da non scambiare per un difetto.* Le
+  partite simulate sono escluse dalla stima, quindi la regola 2 si attiva solo
+  per una stagione giocata a mano. Una stagione simulata non entra mai nella
+  stima e le sue forze restano per sempre quelle estratte. È giusto: quei
+  risultati sono stati prodotti dalle forze e non contengono informazione
+  indipendente su di esse, quindi imparare da loro sarebbe il modello che
+  conferma se stesso. Una stagione simulata non insegna niente al modello: se
+  nella 13 simulata Pullsar domina, nella 14 non sarà più forte per questo. Nel
+  lungo periodo una squadra cresce per meriti suoi solo se lo decide Simone, a
+  mano.
+
+**Estrazione.**
+
+- Si fa una volta sola, quando si crea la stagione nel pannello, e resta
+  salvata: le forze non cambiano a ogni caricamento della pagina.
+- Una nuova estrazione si fa solo su richiesta esplicita («Estrai di nuovo»),
+  con il tentativo successivo.
+- Il registro `estrazioni_deriva` non si cancella mai (trigger su Postgres) e
+  contiene stagione, base, stima, tentativo, seme, σ e cursore di allora. Seme
+  e tentativo bastano a rifare l'estrazione.
+- z si estrae in ordine di id squadra, con un seme da identificativi stabili.
+  Poi si centra sulla media delle 36 squadre (la somma resta zero) e si
+  moltiplica per √(36/35). Il centraggio riduce la varianza di 35/36: senza la
+  correzione il σ realizzato sarebbe lo 0,7% sotto quello nominale.
+- σ = s·√φ della stima corrente, per componente: 0,03·√0,721 = 0,0255 con la
+  stima 4. Mai s·m.
+- Le stagioni si creano in ordine, ciascuna dalla precedente.
+
+**Stagione senza estrazione.** Gli endpoint di simulazione possono essere
+chiamati prima che il pannello crei la stagione. In quel caso le forze sono
+quelle della stagione precedente, cioè deriva nulla, e la risposta lo dichiara
+(`forze.nota`). Nessun dado viene estratto in silenzio.
+
+**Cursore di deriva: da 0 a 3, neutro 1** (1 = ampiezza stimata della
+passeggiata casuale).
+
+| Cursore | Forza: movimento a stagione | Forza: movimento su 12 stagioni |
+|---|---|---|
+| 1 | 0,036 | 0,12 |
+| 3 | 0,107 | 0,37 |
+
+Il salto di Pullsar (0,33) vale circa 3 deviazioni standard di una stagione
+con il cursore a 3. La posizione è salvata per stagione (`deriva_stagioni`).
+
+**Blocco con rimedio.** Una nuova estrazione o un cambio di cursore per la
+stagione s sono rifiutati se s o una stagione successiva ha partite
+simulate: cambiando la deriva, tutte quelle partite risulterebbero generate
+con forze diverse, non solo alcune.
+
+- Il 409 contiene il rimedio esatto ("annulla la stagione 14, poi annulla la
+  stagione 13, poi …").
+- Contiene anche, in `rimedio`, la lista ordinata delle chiamate di
+  annullamento, che il pannello offre come azione diretta dall'avviso.
+- Una correzione a mano delle forze resta libera, con un avviso.
+
+**Il pannello non scrive mai su `partite`.** Scrive solo su `forze_squadra`,
+`estrazioni_deriva`, `deriva_stagioni` e `impostazioni_simulatore`; le
+partite le scrive il motore con i suoi controlli. Un test enumera le rotte del
+pannello, le chiama tutte e verifica che `partite` resti identica: una rotta
+nuova senza il suo caso nel test lo fa fallire.
+
+**Stato del mondo e previsione.**
+
+- *Il mondo in cui si gioca usa le forze come stato vero:* le stimate per le
+  stagioni stimate, le estratte per le future. Così il mondo è stabile.
+- *Le previsioni e il backtest (passo 6) devono includere anche l'incertezza
+  della stima* (`StimaDinamica.estrai`). L'errore standard medio della forza
+  stimata in S12 è 0,073 (da 0,065 a 0,084), il doppio del movimento di una
+  stagione: una stagione futura è incerta soprattutto per la stima, non per la
+  deriva.
+- I numeri mostrati dal pannello sono condizionati alle forze correnti: non
+  sono intervalli di previsione. La risposta di `/api/forze` lo dichiara.
+
+**Impostazioni.** `impostazioni_simulatore`, una riga: posizione dei tre
+cursori della distribuzione. Gli endpoint di simulazione la usano quando la
+richiesta non indica cursori. Il registro delle simulazioni salva la posizione
+usata e la deriva in uso (estrazione e cursore per stagione).
+
+**Endpoint.**
+
+| Endpoint | Che cosa fa |
+|---|---|
+| `GET /api/forze?stagione=s` | forze effettive, provenienza, errori standard, z, stato della deriva, partite simulate |
+| `POST /api/forze/stagione` | crea la stagione: estrae e salva |
+| `POST /api/forze/estrai` | estrae di nuovo |
+| `PUT /api/forze/deriva` | cambia il cursore delle forze e/o quello del livello |
+| `PUT /api/forze/manuale` | att e/o dif; null cancella, campo assente non tocca |
+| `GET`/`PUT /api/impostazioni/simulatore` | posizione dei tre cursori della distribuzione |
+
+**Livello dei gol (μ): ritorno verso la media, deciso.** Portare avanti il μ
+dell'ultima stagione stimata congelerebbe il livello dei gol, che in dodici
+stagioni vere non è mai stato fermo.
+
+Diagnostica sulla stima 4, con la covarianza di Laplace completa (μ in scala
+log; errore standard di ogni μ_s ≈ 0,025):
+
+| Stagione | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| μ_s | 0,398 | 0,387 | 0,410 | 0,490 | 0,547 | 0,538 | 0,403 | 0,395 | 0,423 | 0,382 | 0,308 | 0,363 |
+| Gol per partita* | 3,15 | 3,11 | 3,18 | 3,45 | 3,65 | 3,62 | 3,16 | 3,14 | 3,23 | 3,10 | 2,88 | 3,04 |
+
+\* Gol attesi per partita a forze medie, con il campo di casa.
+
+- Omogeneità: Q = 154,4 su 11 gradi di libertà. μ si muove.
+- *Livelli.* Deviazione standard grezza 0,067, di cui campionaria 0,018; al
+  netto τ = 0,065, cioè circa ±7% dei gol, ±0,2 gol a partita.
+- *Incrementi da una stagione alla successiva.* Grezzi 0,060, campionari
+  0,027; al netto τ = 0,054 a stagione, circa 0,17 gol a partita. È
+  dell'ordine dei decimi di gol: per il criterio fissato la questione non si
+  chiude, serve una deriva sul livello. Togliere il passaggio S4 → S5 non
+  cambia nulla (0,054).
+- Autocorrelazione a un passo degli scarti dalla media: 0,60.
+- *Passeggiata casuale o ritorno verso la media?* Dodici punti non bastano a
+  distinguerle.
+  - Una passeggiata casuale con passo 0,054 darebbe livelli con deviazione
+    standard attesa ≈ 0,079, contro 0,065 osservata.
+  - Un processo che torna verso la media con ρ ≈ 0,6 e deviazione standard
+    stazionaria 0,065 darebbe incrementi ≈ 0,058, contro 0,054 osservati.
+  - Le due ipotesi divergono solo sul lungo periodo. Dopo 20 stagioni la
+    passeggiata casuale arriva a ≈ ±27% dei gol. Il ritorno verso la media
+    resta entro ≈ ±7%, come in dodici stagioni vere, dove μ è sempre rimasto
+    fra 0,31 e 0,55.
+- *Scelta, e con quale argomento.* Ritorno verso la media:
+
+  μ_s = μ̄ + ρ·(μ_{s−1} − μ̄) + cursore_livello · σ_μ · z_s
+
+  - μ̄ e τ si calcolano dalla stima corrente (`servizio.parametri_livello`);
+    con la stima 4 sono μ̄ = 0,420 e τ = 0,065. ρ = 0,6 è fissato
+    (`RHO_LIVELLO`); σ_μ = τ·√(1 − ρ²) ≈ 0,052. Senza estrazione, μ della 13
+    vale 0,386 (3,11 gol a partita contro i 3,04 della 12).
+  - Non si sceglie perché si adatta meglio. Con dodici stagioni l'errore
+    standard di ρ è circa √((1 − ρ²)/12) ≈ 0,23: ρ potrebbe valere 0,15 come
+    1,0, e i dati non distinguono le due dinamiche. Si sceglie per come si
+    comporta estrapolando: resta nella dispersione storica invece di
+    allontanarsene senza limite.
+  - È la stessa struttura della rottura in S5: un argomento esterno sceglie, i
+    dati non obiettano. Va letto così, non come un risultato.
+- *Coerenza dei parametri.* Che la deviazione stazionaria
+  σ_μ/√(1 − ρ²) valga τ = 0,065 è vero per costruzione, perché σ_μ è ricavato
+  da τ: non è una conferma. La verifica che dice qualcosa è sugli incrementi.
+  Il ritorno verso la media prevede τ·√(2(1 − ρ)) = 0,058 a stagione, contro
+  0,054 osservati al netto della componente campionaria. I dati non obiettano.
+- *Cursore del livello.* Da 0 a 3, neutro 1 (variabilità storica), salvato per
+  stagione come quello delle forze. Lo 0 non è neutro: toglie l'innovazione e
+  lascia solo il ritorno deterministico verso μ̄.
+- *Il dado del livello.* Uno per stagione (`z_livello` in
+  `deriva_stagioni`), estratto insieme a quelli delle forze, con un seme
+  proprio da identificativi stabili. «Estrai di nuovo» rifà tutti i dadi.
+- *Senza estrazione,* il livello è il valore atteso μ̄ + ρ·(μ_{s−1} − μ̄),
+  senza innovazione, e la risposta lo dichiara.
+
+**Limite noto: le forze non hanno richiamo.** Le forze sono una
+passeggiata casuale senza ritorno verso la media, quindi su orizzonti lunghi
+la dispersione fra squadre cresce senza limite e il campionato diventa sempre
+più diseguale. È la stessa questione che ha portato al richiamo su μ, lasciata
+aperta per le forze.
+
+- Alla scala di Simone conta poco con il cursore a 1. La forza della S12 ha
+  deviazione standard 0,54 fra squadre; ogni stagione aggiunge 2σ²·35/36 ≈
+  0,0013 di varianza. Dopo 20 stagioni simulate la dispersione cresce del 4%,
+  dopo 100 del 20%.
+- Con il cursore a 3 la crescita è del 33% in 20 stagioni e del 121% in 100:
+  un mondo più mobile è anche un mondo che si allarga.
+- Se diventasse un problema, il rimedio ha la stessa forma di quello su μ:
+  un richiamo verso zero sulle forze.
+
+**Validazione** (`tests/test_pannello.py`, più la migration 008 su Postgres in
+uno schema temporaneo):
+
+- rotte enumerate, `partite` identica dopo ognuna;
+- deriva nulla dichiarata, anche dal motore;
+- estrazione stabile fra due caricamenti e riproducibile da seme e tentativo,
+  con somma zero;
+- il cursore riscala la stessa estrazione (0, 2, 3) e rifiuta i valori fuori
+  intervallo;
+- nuova estrazione col tentativo 1, la prima resta nel registro;
+- varianza realizzata 1 su 400 estrazioni;
+- precedenze e catena: un manuale nella 12 sposta la 13 con lo stesso dado,
+  un manuale nella 13 passa alla 14, null lo cancella;
+- blocco con rimedio esatto, eseguito così com'è e poi accettato; ordine
+  14 → 13;
+- il motore usa le forze del pannello e il registro salva la deriva;
+- le impostazioni sono usate dagli endpoint, e la richiesta vince sulle
+  impostazioni;
+- livello: senza estrazione è il valore atteso del ritorno verso la media;
+  con estrazione aggiunge σ_μ·z, riproducibile da seme e tentativo; il cursore
+  del livello riscala lo stesso dado senza toccare le forze; il motore usa lo
+  stesso μ; «Estrai di nuovo» rifà anche il dado del livello;
+- propagazione: un manuale sulla 12 arriva alla 13 e alla 14, con l'elenco;
+  uno sulla 10 dichiara che non ha effetto.

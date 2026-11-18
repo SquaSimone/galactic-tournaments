@@ -437,8 +437,13 @@ def impronta_stato(parametri: dict) -> str:
         for r in conn.execute(text("SELECT chiave, ultimo FROM tentativi ORDER BY chiave")).fetchall():
             h.update(json.dumps(list(r)).encode())
         for r in _leggi_forze(conn):
-            h.update(json.dumps({k: r[k] for k in ("squadra_id", "stagione", "att", "dif", "centrocampo")},
+            h.update(json.dumps({k: r[k] for k in ("squadra_id", "stagione", "att", "dif", "centrocampo",
+                                                   "z_att", "z_dif", "estrazione_id")},
                                 sort_keys=True, default=str).encode())
+        for r in conn.execute(text("SELECT stagione, estrazione_id, cursore, z_livello, cursore_livello "
+                                   "FROM deriva_stagioni ORDER BY stagione")).fetchall():
+            h.update(json.dumps(list(r)).encode())
+        h.update(json.dumps(_leggi_impostazioni(conn), sort_keys=True).encode())
         return h.hexdigest()
 
 
@@ -740,8 +745,55 @@ forze_squadra = Table(
     Column("dif_manuale", Float),
     Column("centrocampo", Float, nullable=False, server_default=text("0")),
     Column("aggiornato", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    # Deriva (spec 10.17): spostamento normale standard estratto per le
+    # stagioni non stimate; la forza si ricostruisce come forza della stagione
+    # prima + cursore · σ · z. Migration 008.
+    Column("z_att", Float),
+    Column("z_dif", Float),
+    Column("estrazione_id", Integer, ForeignKey("estrazioni_deriva.id")),
     PrimaryKeyConstraint("squadra_id", "stagione"),
     CheckConstraint("centrocampo >= -1 AND centrocampo <= 1", name="ck_forze_centrocampo"),
+)
+
+# Registro delle estrazioni della deriva: mai cancellato né riscritto (trigger
+# su Postgres). Il seme e il tentativo bastano a rifare l'estrazione.
+estrazioni_deriva = Table(
+    "estrazioni_deriva", _meta_simulatore,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("creata", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    Column("stagione", Integer, nullable=False),
+    Column("stagione_base", Integer, nullable=False),
+    Column("stima_id", Integer, ForeignKey("stime_modello.id")),
+    Column("tentativo", Integer, nullable=False),
+    Column("seme", BigInteger, nullable=False),
+    Column("sigma", Float, nullable=False),         # s·√φ della stima di allora (informativo)
+    Column("cursore", Float, nullable=False),       # posizione al momento dell'estrazione
+    CheckConstraint("tentativo >= 0", name="ck_estrazioni_tentativo"),
+    CheckConstraint("cursore >= 0 AND cursore <= 3", name="ck_estrazioni_cursore"),
+)
+
+# Estrazione in uso e posizione dei cursori di deriva per stagione: forze
+# (cursore) e livello dei gol (cursore_livello, z_livello: un dado per stagione).
+deriva_stagioni = Table(
+    "deriva_stagioni", _meta_simulatore,
+    Column("stagione", Integer, primary_key=True, autoincrement=False),
+    Column("estrazione_id", Integer, ForeignKey("estrazioni_deriva.id"), nullable=False),
+    Column("cursore", Float, nullable=False),
+    Column("z_livello", Float, nullable=False),
+    Column("cursore_livello", Float, nullable=False),
+    Column("aggiornata", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    CheckConstraint("cursore >= 0 AND cursore <= 3", name="ck_deriva_cursore"),
+    CheckConstraint("cursore_livello >= 0 AND cursore_livello <= 3", name="ck_deriva_cursore_livello"),
+)
+
+# Posizione corrente dei cursori della distribuzione (una riga). Gli endpoint
+# di simulazione la usano quando la richiesta non ne indica una.
+impostazioni_simulatore = Table(
+    "impostazioni_simulatore", _meta_simulatore,
+    Column("id", Integer, primary_key=True, autoincrement=False),
+    Column("cursori", Text, nullable=False),
+    Column("aggiornate", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    CheckConstraint("id = 1", name="ck_impostazioni_unica"),
 )
 
 # Puntatore alla stima corrente: quella che motore e pagine leggono. Una sola
@@ -796,13 +848,50 @@ def _ensure_forze_tables(conn) -> None:
     from src.squadre import RegistroSquadre
     _ensure_squadre_table(conn)
     _seed_squadre(conn, RegistroSquadre.da_file())
-    _meta_simulatore.create_all(conn, tables=[stime_modello, forze_squadra, stima_corrente], checkfirst=True)
+    _meta_simulatore.create_all(conn, tables=[stime_modello, estrazioni_deriva, forze_squadra, stima_corrente,
+                                              deriva_stagioni, impostazioni_simulatore], checkfirst=True)
+    _ensure_deriva(conn)
     # Database con stime ma senza puntatore (prima della migration 005): la
     # corrente è quella i cui valori stanno in forze_squadra.
     if conn.execute(text("SELECT COUNT(*) FROM stima_corrente")).scalar() == 0:
         sid = conn.execute(text("SELECT MAX(stima_id) FROM forze_squadra")).scalar()
         if sid is not None:
             _imposta_corrente(conn, int(sid))
+
+
+_deriva_verificata: "weakref.WeakSet" = weakref.WeakSet()
+
+
+def _ensure_deriva(conn) -> None:
+    """Colonne della deriva su forze_squadra e registro non cancellabile, come
+    la migration 008 (idempotente; le tabelle nuove le crea create_all)."""
+    if conn.engine in _deriva_verificata:
+        return
+    from sqlalchemy import inspect
+    colonne = {c["name"] for c in inspect(conn).get_columns("forze_squadra")}
+    for nome, tipo in (("z_att", "DOUBLE PRECISION"), ("z_dif", "DOUBLE PRECISION")):
+        if nome not in colonne:
+            conn.execute(text(f"ALTER TABLE forze_squadra ADD COLUMN {nome} {tipo}"))
+    if "estrazione_id" not in colonne:
+        conn.execute(text("ALTER TABLE forze_squadra ADD COLUMN estrazione_id INTEGER "
+                          "REFERENCES estrazioni_deriva (id)"))
+    if conn.dialect.name == "postgresql":
+        conn.exec_driver_sql(SQL_DERIVA_POSTGRES)
+    _deriva_verificata.add(conn.engine)
+
+
+SQL_DERIVA_POSTGRES = """
+CREATE OR REPLACE FUNCTION estrazioni_deriva_registro() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'estrazioni_deriva è un registro: le righe non si cancellano né si riscrivono';
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS tr_estrazioni_deriva_registro ON estrazioni_deriva;
+CREATE TRIGGER tr_estrazioni_deriva_registro BEFORE UPDATE OR DELETE ON estrazioni_deriva
+  FOR EACH ROW EXECUTE FUNCTION estrazioni_deriva_registro();
+DROP TRIGGER IF EXISTS tr_estrazioni_deriva_registro_truncate ON estrazioni_deriva;
+CREATE TRIGGER tr_estrazioni_deriva_registro_truncate BEFORE TRUNCATE ON estrazioni_deriva
+  FOR EACH STATEMENT EXECUTE FUNCTION estrazioni_deriva_registro();
+"""
 
 
 def _imposta_corrente(conn, stima_id: int) -> None:
@@ -890,7 +979,8 @@ def _leggi_forze(conn, stagione: int | None = None) -> list[dict]:
         "       THEN 1 ELSE 0 END AS da_stima_corrente, "
         "  COALESCE(f.att_manuale, f.att_stimato) AS att, COALESCE(f.dif_manuale, f.dif_stimato) AS dif, "
         "  f.att_stimato, f.dif_stimato, f.att_manuale, f.dif_manuale, "
-        "  f.se_att, f.se_dif, f.se_forza, f.se_salto_forza, f.centrocampo "
+        "  f.se_att, f.se_dif, f.se_forza, f.se_salto_forza, f.centrocampo, "
+        "  f.z_att, f.z_dif, f.estrazione_id "
         "FROM forze_squadra f JOIN squadre s ON s.id = f.squadra_id "
         + ("WHERE f.stagione = :st " if stagione is not None else "")
         + "ORDER BY f.stagione, f.squadra_id"
@@ -969,3 +1059,96 @@ def imposta_centrocampo(squadra_id: int, valore: float) -> int:
 def leggi_stima(stima_id: int | None = None) -> dict | None:
     with _connessione() as conn:
         return _leggi_stima(conn, stima_id)
+
+
+# ── Deriva e impostazioni del pannello (spec 10.17) ──────────────────────────
+# Il pannello scrive solo qui (forze_squadra, estrazioni_deriva,
+# deriva_stagioni, impostazioni_simulatore), mai su partite.
+
+def _leggi_impostazioni(conn) -> dict | None:
+    _ensure_forze_tables(conn)
+    v = conn.execute(text("SELECT cursori FROM impostazioni_simulatore WHERE id = 1")).scalar()
+    return None if v is None else json.loads(v)
+
+
+def leggi_impostazioni() -> dict | None:
+    with _connessione() as conn:
+        return _leggi_impostazioni(conn)
+
+
+def scrivi_impostazioni(cursori: dict) -> None:
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        conn.execute(text(
+            "INSERT INTO impostazioni_simulatore (id, cursori, aggiornate) VALUES (1, :c, CURRENT_TIMESTAMP) "
+            "ON CONFLICT (id) DO UPDATE SET cursori = excluded.cursori, aggiornate = CURRENT_TIMESTAMP"),
+            {"c": json.dumps(cursori, sort_keys=True)})
+
+
+def leggi_deriva() -> dict[int, dict]:
+    """Per stagione: cursore e estrazione in uso (con i dati del registro)."""
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        righe = conn.execute(text(
+            "SELECT d.stagione, d.cursore, d.z_livello, d.cursore_livello, d.estrazione_id, "
+            "  e.tentativo, e.seme, e.sigma, e.stima_id, "
+            "  e.stagione_base, e.creata "
+            "FROM deriva_stagioni d JOIN estrazioni_deriva e ON e.id = d.estrazione_id")).mappings().all()
+        return {int(r["stagione"]): dict(r) for r in righe}
+
+
+def prossimo_tentativo_deriva(stagione: int) -> int:
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        v = conn.execute(text("SELECT MAX(tentativo) FROM estrazioni_deriva WHERE stagione = :s"),
+                         {"s": stagione}).scalar()
+        return 0 if v is None else int(v) + 1
+
+
+def scrivi_estrazione(stagione: int, stagione_base: int, stima_id: int | None, tentativo: int, seme: int,
+                      sigma: float, cursore: float, z: dict[int, tuple[float, float]], z_livello: float,
+                      cursore_livello: float) -> int:
+    """Registra l'estrazione e la mette in uso: z nelle righe di forze_squadra
+    della stagione (create se mancano, col centrocampo della squadra)."""
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        eid = int(conn.execute(insert(estrazioni_deriva).values(
+            stagione=stagione, stagione_base=stagione_base, stima_id=stima_id, tentativo=tentativo,
+            seme=seme, sigma=sigma, cursore=cursore)).inserted_primary_key[0])
+        centro = dict(conn.execute(text(
+            "SELECT squadra_id, MAX(centrocampo) FROM forze_squadra GROUP BY squadra_id")).fetchall())
+        conn.execute(text(
+            "INSERT INTO forze_squadra (squadra_id, stagione, z_att, z_dif, estrazione_id, centrocampo, aggiornato) "
+            "VALUES (:q, :s, :za, :zd, :e, :c, CURRENT_TIMESTAMP) "
+            "ON CONFLICT (squadra_id, stagione) DO UPDATE SET z_att = excluded.z_att, z_dif = excluded.z_dif, "
+            "  estrazione_id = excluded.estrazione_id, aggiornato = CURRENT_TIMESTAMP"),
+            [{"q": q, "s": stagione, "za": za, "zd": zd, "e": eid, "c": centro.get(q, 0.0)}
+             for q, (za, zd) in z.items()])
+        conn.execute(text(
+            "INSERT INTO deriva_stagioni (stagione, estrazione_id, cursore, z_livello, cursore_livello, aggiornata) "
+            "VALUES (:s, :e, :k, :zl, :kl, CURRENT_TIMESTAMP) ON CONFLICT (stagione) DO UPDATE SET "
+            "estrazione_id = excluded.estrazione_id, cursore = excluded.cursore, z_livello = excluded.z_livello, "
+            "cursore_livello = excluded.cursore_livello, aggiornata = CURRENT_TIMESTAMP"),
+            {"s": stagione, "e": eid, "k": cursore, "zl": z_livello, "kl": cursore_livello})
+        return eid
+
+
+def imposta_cursore_deriva(stagione: int, cursore: float | None = None, cursore_livello: float | None = None) -> bool:
+    campi = {k: v for k, v in (("cursore", cursore), ("cursore_livello", cursore_livello)) if v is not None}
+    if not campi:
+        return False
+    sets = ", ".join(f"{k} = :{k}" for k in campi)
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        return conn.execute(text(f"UPDATE deriva_stagioni SET {sets}, aggiornata = CURRENT_TIMESTAMP "
+                                 "WHERE stagione = :s"), {**campi, "s": stagione}).rowcount > 0
+
+
+def partite_simulate_da(stagione: int) -> dict[int, int]:
+    """Partite generate dal motore (anche corrette) per stagione, dalla `stagione` in poi."""
+    with _connessione() as conn:
+        _ensure_origine(conn)
+        righe = conn.execute(text("SELECT stagione, COUNT(*) FROM partite WHERE stagione >= :s "
+                                  "AND origine <> 'manuale' GROUP BY stagione ORDER BY stagione"),
+                             {"s": stagione}).fetchall()
+        return {int(s): int(n) for s, n in righe}

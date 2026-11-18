@@ -3381,9 +3381,9 @@ def simula_partita(req: SimulaPartitaRequest):
         ctx = servizio.contesto_motore(req.cursori, req.seme)
         imp = _impronta("partita", req, ctx.parametri())
         with dbm.operazione_motore("simula_partita", {"id": req.id}, anteprima=req.anteprima,
-                                   stima_id=ctx.stima_id, cursori=ctx.cursori, seme=ctx.seme) as op:
+                                   stima_id=ctx.stima_id, cursori=ctx.cursori_registro(), seme=ctx.seme) as op:
             extra = _simula_righe_giornata(ctx, int(r["stagione"]), r["Competizione"], r["giornata"], req.id)
-        return _risposta(op, imp, **extra)
+        return _risposta(op, imp, forze=ctx.forze_risolte.descrizione(int(r["stagione"])), **extra)
     return _con_esito(esegui)
 
 
@@ -3396,9 +3396,9 @@ def simula_giornata(req: SimulaGiornataRequest):
         imp = _impronta("giornata", req, ctx.parametri())
         ambito = {"stagione": req.stagione, "competizione": req.competizione, "giornata": req.giornata}
         with dbm.operazione_motore("simula_giornata", ambito, anteprima=req.anteprima,
-                                   stima_id=ctx.stima_id, cursori=ctx.cursori, seme=ctx.seme) as op:
+                                   stima_id=ctx.stima_id, cursori=ctx.cursori_registro(), seme=ctx.seme) as op:
             extra = _simula_righe_giornata(ctx, req.stagione, req.competizione, req.giornata)
-        return _risposta(op, imp, **extra)
+        return _risposta(op, imp, forze=ctx.forze_risolte.descrizione(req.stagione), **extra)
     return _con_esito(esegui)
 
 
@@ -3466,7 +3466,7 @@ def simula_stagione(req: SimulaStagioneRequest):
 
         if req.anteprima:
             with dbm.operazione_motore("simula_stagione", ambito, anteprima=True, stima_id=ctx.stima_id,
-                                       cursori=ctx.cursori, seme=ctx.seme) as op:
+                                       cursori=ctx.cursori_registro(), seme=ctx.seme) as op:
                 _stagione_successiva(req.stagione)
                 while len(turni) < limite:
                     ferme.clear()
@@ -3474,9 +3474,10 @@ def simula_stagione(req: SimulaStagioneRequest):
                     if t is None:
                         break
                     turni.append(t)
-            return _risposta(op, imp, turni=turni, ferme=dict(ferme), completata=not ferme and len(turni) < limite)
+            return _risposta(op, imp, turni=turni, ferme=dict(ferme), completata=not ferme and len(turni) < limite,
+                             forze=ctx.forze_risolte.descrizione(req.stagione))
 
-        sid = dbm.registra_simulazione("simula_stagione", ambito, ctx.stima_id, ctx.cursori, ctx.seme)
+        sid = dbm.registra_simulazione("simula_stagione", ambito, ctx.stima_id, ctx.cursori_registro(), ctx.seme)
         totale = None
         motivo = None
         while len(turni) < limite:
@@ -3497,6 +3498,7 @@ def simula_stagione(req: SimulaStagioneRequest):
             totale = op.conseguenze if totale is None else {k: totale[k] + v for k, v in op.conseguenze.items()}
         return {
             "anteprima": False, "simulazione_id": sid, "impronta": imp, "turni": turni, "ferme": dict(ferme),
+            "forze": ctx.forze_risolte.descrizione(req.stagione),
             "completata": motivo is None and not ferme and len(turni) < limite, "interrotta": motivo,
             "conteggi": {k: len(v) for k, v in (totale or {}).items()}, "conseguenze": totale or {},
         }
@@ -3541,3 +3543,9 @@ def annulla_simulazione(req: AnnullaRequest):
                         _invalida_dopo(req.stagione, comp, min(indici))
         return _risposta(op, imp)
     return _con_esito(esegui)
+
+
+# Pannello delle forze (deliverable 5, spec 10.17): scrive solo su forze e impostazioni.
+from src.simulazione.pannello import router as _router_pannello  # noqa: E402
+
+app.include_router(_router_pannello)

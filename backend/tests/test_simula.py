@@ -15,60 +15,13 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, InternalError
-from sqlalchemy.pool import StaticPool
 
 import src.db as db
 import src.main as main
 from src.simulazione import servizio
-from src.simulazione.congiunta import STRUTTURA_SCELTA, Contesto, FedeltaPiena, osservazioni, stima_forma, stima_supplementari
-from src.simulazione.dinamico import C_ROTAZIONE, FORMA_ROTAZIONE, PENALITA_SCELTA, ROTTURE_FORMATO, stima_dinamica
-from src.simulazione.persistenza import record_stima, righe_forze
 
 MIGRAZIONI = Path(__file__).resolve().parents[2] / "db" / "migrations"
-TABELLA_SQLITE = """CREATE TABLE partite (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, stagione INTEGER NOT NULL, giornata TEXT NOT NULL,
-    squadra_casa TEXT NOT NULL, risultato TEXT NOT NULL, squadra_trasferta TEXT NOT NULL,
-    tipo TEXT, ordine INTEGER DEFAULT 0, "Competizione" TEXT, campo TEXT)"""
 GL = "galactic league"
-
-
-def _motore_sqlite():
-    return create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-
-
-@pytest.fixture(scope="module")
-def base(storico, righe_campione):
-    """DB di partenza: storico manuale e stima corrente con distribuzione."""
-    stima = stima_dinamica(storico, PENALITA_SCELTA, rotture=ROTTURE_FORMATO, c_rotazione=C_ROTAZIONE,
-                           forma_rotazione=FORMA_ROTAZIONE)
-    o = osservazioni(storico.partite, [stima.medie_partita(p)[:2] for p in storico.partite],
-                     contesto=Contesto.dallo_storico(storico))
-    o = o.sotto(o.stagione == 12)
-    forma = stima_forma(STRUTTURA_SCELTA, o)
-    r, k, cov = stima_supplementari(forma.modello, o)
-    dist = FedeltaPiena(forma, r, k, cov, h=2.0, bersaglio=13, stagioni_effettive=1.0, n_partite=o.n, giri=1)
-    eng = _motore_sqlite()
-    with eng.begin() as c:
-        c.execute(text(TABELLA_SQLITE))
-    mp = pytest.MonkeyPatch()
-    mp.setattr(db, "_engine", eng)
-    df = pd.DataFrame(righe_campione)
-    for s, g in df.groupby("stagione"):
-        db.salva_partite(g.drop(columns=["stagione"]), int(s), origine="manuale")
-    db.salva_stima(record_stima(stima, dist), righe_forze(stima))
-    mp.undo()
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def mondo(base, monkeypatch):
-    """Copia del DB di partenza per ogni test."""
-    eng = _motore_sqlite()
-    base.raw_connection().driver_connection.backup(eng.raw_connection().driver_connection)
-    monkeypatch.setattr(db, "_engine", eng)
-    yield eng
-    eng.dispose()
 
 
 def _stato(eng):
@@ -222,7 +175,7 @@ def test_il_registro_tiene_la_simulazione_annullata(mondo):
     _annulla(13)
     r = next(x for x in _registro(mondo) if x["id"] == sid)
     assert r["operazione"] == "simula_stagione" and r["stima_id"] is not None and r["seme"] == 0
-    assert json.loads(r["cursori"]) == servizio.CURSORI_PREDEFINITI
+    assert json.loads(r["cursori"]) == {**servizio.CURSORI_PREDEFINITI, "deriva": {}}
     assert json.loads(r["esito"])["generate"] == 144              # generate e simulate nello stesso turno
     assert _registro(mondo)[-1]["operazione"] == "annulla_stagione"
 

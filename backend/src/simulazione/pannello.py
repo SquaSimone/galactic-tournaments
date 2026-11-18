@@ -1,0 +1,271 @@
+"""
+Endpoint del pannello delle forze (deliverable 5, spec 10.17).
+
+Il pannello scrive solo su forze_squadra, estrazioni_deriva, deriva_stagioni e
+impostazioni_simulatore, mai su partite: le partite le scrive il motore
+attraverso i suoi endpoint. Un test chiama ogni rotta di questo modulo e
+verifica che la tabella partite resti identica.
+
+Deriva: per una stagione non stimata si salva lo spostamento normale standard z
+(il dado), non la forza. La forza è forza della stagione prima + cursore · σ · z:
+una nuova stima sposta la base senza riestrarre, il cursore riscala la stessa
+estrazione. Una nuova estrazione si fa solo su richiesta esplicita.
+"""
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+import src.db as db
+from src.simulazione import servizio
+from src.squadre import RegistroSquadre
+
+router = APIRouter()
+
+NOTA_CONDIZIONATI = ("Valori condizionati alle forze correnti: gli errori standard sono quelli della stima per "
+                     "le stagioni stimate; per le stagioni future le forze sono lo stato del mondo (estratto), "
+                     "non intervalli di previsione.")
+
+
+class CreaStagioneRequest(BaseModel):
+    stagione: int
+    cursore: float = servizio.CURSORE_DERIVA_NEUTRO
+    cursore_livello: float = servizio.CURSORE_DERIVA_NEUTRO
+
+
+class EstraiRequest(BaseModel):
+    stagione: int
+
+
+class CursoreDerivaRequest(BaseModel):
+    stagione: int
+    cursore: Optional[float] = None            # forze
+    cursore_livello: Optional[float] = None    # livello dei gol
+
+
+class ManualeRequest(BaseModel):
+    squadra_id: int
+    stagione: int
+    att: Optional[float] = None     # presente e null: cancella il valore manuale; assente: non toccare
+    dif: Optional[float] = None
+
+
+class ImpostazioniRequest(BaseModel):
+    cursori: dict
+
+
+def _errore(messaggio: str, **extra):
+    raise HTTPException(409, {"messaggio": messaggio, **extra})
+
+
+def _risolutore() -> servizio.RisolutoreForze:
+    try:
+        return servizio.RisolutoreForze.da_db()
+    except servizio.SimulazioneNonPossibile as e:
+        _errore(str(e))
+
+
+def _controlla_cursore(k: float) -> float:
+    if not (math.isfinite(k) and 0.0 <= k <= servizio.CURSORE_DERIVA_MAX):
+        _errore(f"il cursore di deriva sta fra 0 e {servizio.CURSORE_DERIVA_MAX:g} (neutro 1 = ampiezza stimata)")
+    return float(k)
+
+
+def _blocco_simulate(stagione: int, azione: str) -> None:
+    """Cambiare la deriva di una stagione cambia le forze di quella e delle
+    successive: tutte le loro partite simulate risulterebbero generate con
+    forze diverse. Il rimedio è esplicito e ordinato (dall'ultima stagione)."""
+    sim = db.partite_simulate_da(stagione)
+    if not sim:
+        return
+    stagioni = sorted(sim, reverse=True)
+    elenco = ", ".join(f"{n} nella stagione {s}" for s, n in sorted(sim.items()))
+    passi = ", poi ".join(f"annulla la stagione {s}" for s in stagioni)
+    _errore(f"Ci sono partite simulate con le forze attuali ({elenco}): {azione} le renderebbe tutte generate "
+            f"con forze diverse. Rimedio: {passi}, poi {azione}.",
+            partite_simulate=sim,
+            rimedio=[{"azione": "annulla_stagione", "stagione": s, "endpoint": "/api/simula/annulla",
+                      "corpo": {"stagione": s}} for s in stagioni])
+
+
+def _avviso_simulate(stagione: int) -> Optional[str]:
+    sim = db.partite_simulate_da(stagione)
+    if not sim:
+        return None
+    elenco = ", ".join(f"{n} nella stagione {s}" for s, n in sorted(sim.items()))
+    return (f"Ci sono partite simulate con le forze di prima ({elenco}): restano come sono. Per rigenerarle "
+            "con le forze nuove annulla e risimula quelle stagioni.")
+
+
+def _creata(ris: servizio.RisolutoreForze, stagione: int) -> bool:
+    return stagione <= ris.ultima_stimata or stagione in ris.deriva
+
+
+def _propagazione(ris: servizio.RisolutoreForze, stagione: int) -> dict:
+    """A quali stagioni arriva una modifica manuale delle forze di `stagione`:
+    le stagioni non stimate partono dalla forza effettiva della precedente."""
+    if stagione < ris.ultima_stimata:
+        return {"stagioni": [], "messaggio": (
+            f"La stagione {stagione + 1} è stimata e usa la propria stima: una modifica sulla {stagione} non ha "
+            f"effetto su nessuna simulazione (le partite della {stagione} sono scritte a mano e non cambiano).")}
+    future = set(ris.deriva) | set(db.partite_simulate_da(stagione + 1))
+    ultima = max((x for x in future if x > stagione), default=stagione)
+    stagioni = list(range(stagione + 1, ultima + 1))
+    prima = (f"La stagione {stagione} è stimata: le sue partite sono scritte a mano e non cambiano. "
+             if stagione <= ris.ultima_stimata else "")
+    dove = (", ".join(str(x) for x in stagioni) if stagioni else "nessuna stagione futura è ancora creata")
+    return {"stagioni": stagioni, "messaggio": (
+        f"{prima}La modifica si propaga alle stagioni successive, che partono dalla forza effettiva di questa: "
+        f"{dove}; e a quelle che creerai dopo.")}
+
+
+@router.get("/api/forze")
+def leggi_forze_stagione(stagione: int):
+    """Forze di una stagione come le usa il motore, con la loro provenienza
+    (stimata, manuale, estratta, precedente) e lo stato della deriva."""
+    ris = _risolutore()
+    try:
+        r = ris.risolvi(stagione)
+    except servizio.SimulazioneNonPossibile as e:
+        _errore(str(e))
+    reg = RegistroSquadre.da_file()
+    squadre = []
+    for q in r["att"]:
+        riga = ris.righe.get((stagione, q)) or {}
+        squadre.append({
+            "id": q, "nome": reg.nome_di(q), "att": r["att"][q], "dif": r["dif"][q],
+            "forza": r["att"][q] + r["dif"][q], "provenienza": r["provenienza"][q],
+            "att_stimato": riga.get("att_stimato"), "dif_stimato": riga.get("dif_stimato"),
+            "att_manuale": riga.get("att_manuale"), "dif_manuale": riga.get("dif_manuale"),
+            "se_att": riga.get("se_att"), "se_dif": riga.get("se_dif"), "se_forza": riga.get("se_forza"),
+            "z_att": riga.get("z_att"), "z_dif": riga.get("z_dif"), "centrocampo": riga.get("centrocampo"),
+        })
+    squadre.sort(key=lambda x: -x["forza"])
+    for i, x in enumerate(squadre, 1):
+        x["rango"] = i
+    futura = stagione > ris.ultima_stimata
+    d = ris.deriva.get(stagione)
+    k = float(d["cursore"]) if d else None
+    return {
+        "stagione": stagione,
+        "tipo": "stimata" if not futura else ("creata" if d else "non creata"),
+        "ultima_stagione_stimata": ris.ultima_stimata,
+        "stima_id": ris.stima_id,
+        "creabile": futura and d is None and _creata(ris, stagione - 1),
+        "livello": {"mu": r["mu"], "gol_attesi": ris.gol_attesi(stagione),
+                    **({} if not futura else {**ris.livello,
+                                              "cursore": None if d is None else float(d["cursore_livello"]),
+                                              "z": None if d is None else float(d["z_livello"])})},
+        "propagazione": _propagazione(ris, stagione),
+        "deriva": None if not futura else {
+            "cursore": k, "neutro": servizio.CURSORE_DERIVA_NEUTRO, "massimo": servizio.CURSORE_DERIVA_MAX,
+            "sigma_componente": ris.sigma,
+            "movimento_forza_stagione": None if k is None else k * ris.sigma * math.sqrt(2),
+            "estrazione": r["deriva"],
+        },
+        "forze_motore": ris.descrizione(stagione),
+        "partite_simulate": db.partite_simulate_da(stagione),
+        "nota": NOTA_CONDIZIONATI,
+        "squadre": squadre,
+    }
+
+
+def _estrai_e_scrivi(ris: servizio.RisolutoreForze, stagione: int, cursore: float, cursore_livello: float) -> int:
+    base = ris.risolvi(stagione - 1)
+    tentativo = db.prossimo_tentativo_deriva(stagione)
+    z = servizio.estrai_z(servizio.SEME_PREDEFINITO, stagione, tentativo, base["att"].keys())
+    z_l = servizio.estrai_livello(servizio.SEME_PREDEFINITO, stagione, tentativo)
+    return db.scrivi_estrazione(stagione, stagione - 1, ris.stima_id, tentativo, servizio.SEME_PREDEFINITO,
+                                ris.sigma, cursore, z, z_l, cursore_livello)
+
+
+@router.post("/api/forze/stagione")
+def crea_stagione(req: CreaStagioneRequest):
+    """Crea le forze di una stagione futura: estrae la deriva una volta e la salva."""
+    k = _controlla_cursore(req.cursore)
+    k_l = _controlla_cursore(req.cursore_livello)
+    with db.transazione():
+        ris = _risolutore()
+        if req.stagione <= ris.ultima_stimata:
+            _errore(f"la stagione {req.stagione} è stimata: le sue forze vengono dalla stima, non dalla deriva")
+        if req.stagione in ris.deriva:
+            _errore(f"la stagione {req.stagione} esiste già: per un'altra estrazione usa «Estrai di nuovo»")
+        if not _creata(ris, req.stagione - 1):
+            _errore(f"crea prima la stagione {req.stagione - 1}: ogni stagione parte dalla precedente")
+        _blocco_simulate(req.stagione, f"creare le forze della stagione {req.stagione}")
+        eid = _estrai_e_scrivi(ris, req.stagione, k, k_l)
+    return {"stagione": req.stagione, "estrazione_id": eid, **leggi_forze_stagione(req.stagione)}
+
+
+@router.post("/api/forze/estrai")
+def estrai_di_nuovo(req: EstraiRequest):
+    """Nuova estrazione della deriva di una stagione (tentativo successivo),
+    con lo stesso cursore. Quella di prima resta nel registro."""
+    with db.transazione():
+        ris = _risolutore()
+        d = ris.deriva.get(req.stagione)
+        if d is None:
+            _errore(f"la stagione {req.stagione} non ha un'estrazione: creala prima")
+        _blocco_simulate(req.stagione, f"estrarre di nuovo la deriva della stagione {req.stagione}")
+        eid = _estrai_e_scrivi(ris, req.stagione, float(d["cursore"]), float(d["cursore_livello"]))
+    return {"stagione": req.stagione, "estrazione_id": eid, **leggi_forze_stagione(req.stagione)}
+
+
+@router.put("/api/forze/deriva")
+def cambia_cursore_deriva(req: CursoreDerivaRequest):
+    """Riscala la stessa estrazione (forze e/o livello dei gol): stesso mondo,
+    più o meno mobile."""
+    if req.cursore is None and req.cursore_livello is None:
+        _errore("indica cursore (forze) e/o cursore_livello (livello dei gol)")
+    k = None if req.cursore is None else _controlla_cursore(req.cursore)
+    k_l = None if req.cursore_livello is None else _controlla_cursore(req.cursore_livello)
+    with db.transazione():
+        ris = _risolutore()
+        d = ris.deriva.get(req.stagione)
+        if d is None:
+            _errore(f"la stagione {req.stagione} non ha un'estrazione: creala prima")
+        if (k is not None and float(d["cursore"]) != k) or (k_l is not None and float(d["cursore_livello"]) != k_l):
+            _blocco_simulate(req.stagione, f"cambiare il cursore di deriva della stagione {req.stagione}")
+            db.imposta_cursore_deriva(req.stagione, k, k_l)
+    return leggi_forze_stagione(req.stagione)
+
+
+@router.put("/api/forze/manuale")
+def imposta_forza_manuale(req: ManualeRequest):
+    """Valori manuali di attacco e difesa (null cancella). Passano alle
+    stagioni successive non stimate, che partono dalla forza effettiva: la
+    risposta (come GET /api/forze) lo dice in `propagazione`, con l'elenco."""
+    campi = {k: getattr(req, k) for k in ("att", "dif") if k in req.model_fields_set}
+    if not campi:
+        _errore("indica att e/o dif (null per tornare al valore stimato o estratto)")
+    for k, v in campi.items():
+        if v is not None and not (math.isfinite(v) and abs(v) < 5):
+            _errore(f"{k} fuori scala: {v}")
+    with db.transazione():
+        if not db.imposta_manuale(req.squadra_id, req.stagione, **campi):
+            _errore(f"nessuna riga di forze per la squadra {req.squadra_id} nella stagione {req.stagione}: "
+                    "per una stagione futura creala prima")
+    return {"avviso": _avviso_simulate(req.stagione), **leggi_forze_stagione(req.stagione)}
+
+
+@router.get("/api/impostazioni/simulatore")
+def leggi_impostazioni():
+    salvate = db.leggi_impostazioni()
+    return {"cursori": {**servizio.CURSORI_PREDEFINITI, **(salvate or {})}, "salvate": salvate is not None,
+            "neutri": servizio.CURSORI_PREDEFINITI}
+
+
+@router.put("/api/impostazioni/simulatore")
+def scrivi_impostazioni(req: ImpostazioniRequest):
+    fuori = set(req.cursori) - set(servizio.CURSORI_PREDEFINITI)
+    if fuori:
+        _errore(f"cursori sconosciuti: {sorted(fuori)}")
+    c = {**servizio.CURSORI_PREDEFINITI, **{k: float(v) for k, v in req.cursori.items()}}
+    if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in c.values()):
+        _errore("i cursori della distribuzione stanno in [0, 1]")
+    with db.transazione():
+        db.scrivi_impostazioni(c)
+    return leggi_impostazioni()

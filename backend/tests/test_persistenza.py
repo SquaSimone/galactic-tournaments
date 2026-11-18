@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 from sqlalchemy import create_engine, text
 
-from src.db import (StimaSenzaDistribuzione, _attiva_stima, _ensure_forze_tables, _imposta_centrocampo,
+from src.db import (StimaSenzaDistribuzione, deriva_stagioni, estrazioni_deriva, impostazioni_simulatore,
+                    simulazioni, tentativi, _attiva_stima, _ensure_forze_tables, _imposta_centrocampo,
                     _imposta_manuale, _leggi_forze, _leggi_stima, _salva_stima, _stima_corrente_id, forze_squadra,
                     stima_corrente, stime_modello)
 from src.simulazione.dati import VERSIONE_PARSER
@@ -222,7 +223,7 @@ def test_centrocampo_fuori_intervallo(conn):
 
 
 @pytest.mark.skipif(os.getenv("SIM_TEST_PG") != "1", reason="richiede Postgres (SIM_TEST_PG=1)")
-def test_migrazioni_004_005_coincidono_con_le_tabelle_runtime(stima, rec):
+def test_migrazioni_coincidono_con_le_tabelle_runtime(stima, rec):
     """Le tabelle create dalla migration hanno le stesse colonne di quelle
     definite in db.py, e ci si può salvare sopra."""
     engine = create_engine(os.environ["DATABASE_URL"])
@@ -230,9 +231,11 @@ def test_migrazioni_004_005_coincidono_con_le_tabelle_runtime(stima, rec):
         tx = c.begin()
         c.execute(text("CREATE SCHEMA sim_mig"))
         c.execute(text("SET LOCAL search_path TO sim_mig"))
-        for f in ("003_squadre.sql", "004_forze_squadra.sql", "005_stima_corrente.sql"):
+        for f in ("001_init.sql", "003_squadre.sql", "004_forze_squadra.sql", "005_stima_corrente.sql",
+                  "006_partite_origine.sql", "007_simulazioni.sql", "008_deriva.sql"):
             c.exec_driver_sql((MIGRAZIONI / f).read_text(encoding="utf-8"))
-        for tab in (stime_modello, forze_squadra, stima_corrente):
+        for tab in (stime_modello, forze_squadra, stima_corrente, simulazioni, tentativi, estrazioni_deriva,
+                    deriva_stagioni, impostazioni_simulatore):
             cols = {r[0]: r[1] for r in c.execute(text(
                 "SELECT column_name, is_nullable FROM information_schema.columns "
                 "WHERE table_schema = 'sim_mig' AND table_name = :t"), {"t": tab.name})}
