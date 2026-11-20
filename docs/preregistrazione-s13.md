@@ -117,13 +117,40 @@ secondo.
 - Nel report precedente l'attesa era 3,24 invece di 3,26: 200 estrazioni
   invece di 1000.
 
+**La varianza della deriva entra una volta sola.** Stesso calendario (S12),
+forze della S12 (deviazione standard della forza fra squadre 0,54):
+
+| | Gol a partita | Rispetto all'indice |
+|---|---|---|
+| S12, confronto alla pari: indice a μ_12 | 3,038 | |
+| S12: calendario, forze puntuali, μ_12 (osservati 3,17) | 3,173 | +4,46% |
+| S13: indice a μ_13 | 3,108 | |
+| S13: calendario, forze della S12 puntuali, nessuna incertezza | 3,247 | +4,46% |
+| + deriva integrata (20000 dadi) | 3,249 | +0,07 punti; atteso analitico e^(σ²) − 1 = +0,065% |
+| + innovazione di μ_13 | 3,254 | +0,14 punti |
+| + incertezza della stima (predittiva completa) | 3,265 | +0,35 punti |
+
+- Confrontato alla pari, lo scarto fra indice e calendario è identico nella S12
+  e nella S13 (+4,46%): stesse forze, stesso calendario, e μ si semplifica.
+- Il +6,0% è il solo passo "forze e avversari" (3,274 / 3,089), che non
+  comprende la rotazione (−0,8%): non va confrontato con il +4,3% della S12, che
+  la comprende.
+- La deriva aggiunge lo 0,07%, esattamente il fattore e^(σ²) atteso, quindi
+  entra una volta sola. Il resto del +5,05% fra indice e predittiva viene
+  dall'innovazione di μ (+0,14%) e dall'incertezza della stima (+0,35%).
+
+**Soglie dai quantili.** Tutti gli intervalli di questo protocollo sono i
+quantili empirici al 2,5% e al 97,5% delle stagioni simulate, mai media ± 1,96
+errori standard: le predittive non sono simmetriche (quella dei gol a partita è
+asimmetrica a destra). Il report riporta media, mediana e i due quantili.
+
 ### Metriche principali
 
 | Metrica | Statistica | Attesa | Errore standard con una stagione | Fallimento |
 |---|---|---|---|---|
 | Gol a partita | media dei gol al 90' | 3,26 (95%: 2,91–3,64) | 0,19, di cui 0,18 dall'incertezza su μ_13 e sulle forze, 0,07 dal campionamento | fuori dall'intervallo al 95% |
-| Tabella dei punteggi | conteggi di 0-0, 1-0, 2-0, 2-1, 3-1, 1-1, 2-2 (senza ordine casa/trasferta) e partite con più di 5 gol; Σz² sulle 8 classi | vedi sotto | vedi sotto | Σz² oltre il 95° percentile della sua distribuzione simulata (18,2) |
-| Forma condizionata al totale | per ogni classe, osservati − attesi, con gli attesi condizionati al totale dei gol di ciascuna partita; Σz² | 0 per classe | da 4,8 a 5,5 partite per classe | Σz² oltre il 95° percentile (12,4) |
+| **Forma condizionata al totale (test principale sulla forma)** | per ogni classe, osservati − attesi, con gli attesi condizionati al totale dei gol di ciascuna partita; Σz² | 0 per classe | da 4,8 a 5,5 partite per classe | Σz² oltre il 95° percentile della sua distribuzione simulata (12,4), cioè p < 0,05 |
+| Tabella dei punteggi (secondaria, descrittiva) | conteggi di 0-0, 1-0, 2-0, 2-1, 3-1, 1-1, 2-2 (senza ordine casa/trasferta) e partite con più di 5 gol; Σz² sulle 8 classi | vedi sotto | vedi sotto | nessuno: si riportano Σz² e p, non decide |
 | Log-score contro A | media per partita di log p_modello − log p_A | +0,002 | 0,007 | sotto il 2,5° percentile (−0,011) |
 | Log-score contro B | media per partita di log p_modello − log p_B | +0,239 | 0,046 | sotto il 2,5° percentile (+0,152) |
 | DSS contro A | DSS_A − DSS_modello, gol di casa e di trasferta | +0,004 | 0,016 | sotto il 2,5° percentile (−0,025) |
@@ -165,9 +192,15 @@ stagioni simulate dall'alternativa con le stesse medie):
 - Contro la Poisson pura la tabella non condizionata è più forte (0,90),
   perché la Poisson cambia anche la distribuzione dei totali (dispersione),
   che il test condizionato per costruzione non vede.
-- I due test guardano cose diverse e restano entrambi. Con due test al 5% la
-  probabilità di almeno un falso allarme sotto il modello è fino a circa il
-  10%: lo dichiariamo prima.
+- **Test principale dichiarato.** Sulla forma dei punteggi decide solo il test
+  condizionato al totale, con soglia al 5%. La tabella non condizionata è
+  secondaria e descrittiva: si riportano Σz² e p, ma non decide. Così il
+  falso allarme resta al 5% invece di salire a circa il 10% con due test.
+- **Partite che entrano nel test condizionato:** quelle con totale 2, 3 o 4,
+  l'unico compatibile con più di un esito nelle classi attive (0-0, 1-0, più
+  di 5 gol hanno la classe fissata dal totale; con totale 5 nessuna delle 8
+  classi è possibile). Il report riporta il numero osservato e quello atteso,
+  con il suo intervallo.
 
 ### Controlli di massima (riportati, non decidono)
 

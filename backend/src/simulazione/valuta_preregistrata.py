@@ -450,7 +450,8 @@ def _tabella_classi(oss: dict | None, sim: list[dict]) -> dict:
     S = np.array([[s[k] for k in nomi] for s in sim], float)
     m, sd = S.mean(0), S.std(0, ddof=1)
     z2_sim = (((S - m) / sd) ** 2).sum(1)
-    out = {"attese": dict(zip(CLASSI, m.round(1).tolist())), "sd": dict(zip(CLASSI, sd.round(2).tolist())),
+    out = {"test": "secondario, descrittivo", "attese": dict(zip(CLASSI, m.round(1).tolist())),
+           "sd": dict(zip(CLASSI, sd.round(2).tolist())),
            "chi2_sim_95": float(np.percentile(z2_sim, 95))}
     if oss is not None:
         o = np.array([oss[k] for k in nomi], float)
@@ -458,7 +459,7 @@ def _tabella_classi(oss: dict | None, sim: list[dict]) -> dict:
         z2 = float((z ** 2).sum())
         out.update({"osservate": dict(zip(CLASSI, o.astype(int).tolist())), "z": dict(zip(CLASSI, z.round(2).tolist())),
                     "somma_z2": z2, "p": float(np.mean(z2_sim >= z2)),
-                    "fallimento": bool(np.mean(z2_sim >= z2) < 0.05)})
+                    "fallimento": None})          # secondario: descrittivo, non decide
     return out
 
 
@@ -475,9 +476,18 @@ def _blocco_forma(pred, valuta, oss_xy) -> dict:
     m, sd = D.mean(0), D.std(0, ddof=1)
     nulla = _sigma2(D, sd, m)
     soglia = float(np.percentile(nulla, 95))
-    out = {"classi_attive": [c for c, v in zip(CLASSI, sd) if v > 1e-9],
+    # partite che entrano davvero: totale 2, 3 o 4 (compatibile con più di un
+    # esito nelle classi attive); gli altri totali fissano la classe
+    entrano = np.array([np.isin(X[s][valuta] + Yy[s][valuta], (2, 3, 4)).sum() for s in range(len(X))])
+    out = {"test": "principale (soglia al 5%)",
+           "classi_attive": [c for c, v in zip(CLASSI, sd) if v > 1e-9],
            "sd_osservati_meno_attesi": dict(zip(CLASSI, sd.round(2).tolist())),
-           "soglia_somma_z2_95": soglia, "gradi_effettivi": int((sd > 1e-9).sum())}
+           "soglia_somma_z2_95": soglia, "gradi_effettivi": int((sd > 1e-9).sum()),
+           "partite_nel_test_attese": float(entrano.mean()),
+           "partite_nel_test_intervallo_95": [float(np.percentile(entrano, 2.5)),
+                                              float(np.percentile(entrano, 97.5))]}
+    if oss_xy is not None:
+        out["partite_nel_test"] = int(np.isin(oss_xy[0][valuta] + oss_xy[1][valuta], (2, 3, 4)).sum())
     potenza = {}
     for nome, (Xa, Ya) in pred.get("sim_alt", {}).items():
         Da = np.array([forma_condizionata(pred, Xa[s], Ya[s], valuta) for s in range(len(Xa))])
@@ -527,7 +537,10 @@ def report(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alterna
         if k not in sim[0]:
             continue
         v = np.array([s[k] for s in sim])
-        riga = {"media_attesa": float(v.mean()), "se_attesa_una_stagione": float(v.std(ddof=1)),
+        # soglie dai quantili empirici delle stagioni simulate (le predittive
+        # non sono simmetriche): mai media ± 1,96 errori standard
+        riga = {"media_attesa": float(v.mean()), "mediana_attesa": float(np.median(v)),
+                "se_attesa_una_stagione": float(v.std(ddof=1)),
                 "intervallo_95": [float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))], "regola": regola}
         if oss is not None:
             o = oss[k]
