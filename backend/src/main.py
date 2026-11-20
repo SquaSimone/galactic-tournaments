@@ -424,6 +424,37 @@ def _propaga_bracket(stagione: int, competizione: str, giornata_modificata: str)
     return toccate
 
 
+def _controlla_sfide_andata_ritorno(info: dict, nuovi: dict) -> None:
+    """409 se, con i risultati `nuovi` (id → testo), una sfida andata/ritorno
+    toccata ha l'aggregato in parità e il ritorno senza rigori."""
+    viste = set()
+    for pid, meta in info.items():
+        g = meta["giornata"]
+        if "Andata" not in g and "Ritorno" not in g:
+            continue
+        g_and, g_rit = g.replace("Ritorno", "Andata"), g.replace("Andata", "Ritorno")
+        chiave = (meta["stagione"], meta["Competizione"], g_and)
+        if chiave in viste:
+            continue
+        viste.add(chiave)
+        andate = partite_giornata(meta["stagione"], meta["Competizione"], g_and)
+        ritorni = partite_giornata(meta["stagione"], meta["Competizione"], g_rit)
+        for a in andate:
+            for r in ritorni:
+                if (r["squadra_casa"], r["squadra_trasferta"]) != (a["squadra_trasferta"], a["squadra_casa"]):
+                    continue
+                if a["id"] not in nuovi and r["id"] not in nuovi:
+                    continue
+                a2 = {**a, "risultato": nuovi.get(a["id"], a["risultato"])}
+                r2 = {**r, "risultato": nuovi.get(r["id"], r["risultato"])}
+                try:
+                    _aggregato_vincitore(a2, r2)
+                except RitornoInParita as e:
+                    raise HTTPException(409, f"{str(e)[0].upper()}{str(e)[1:]}. Nessun risultato è stato "
+                                             "salvato: scrivi i supplementari (e i rigori se l'aggregato resta "
+                                             "pari) nel ritorno.") from e
+
+
 @app.put("/api/partite/risultati")
 def aggiorna_risultati(batch: RisultatiBatch):
     """Aggiorna in blocco il risultato di una o più partite (per id).
@@ -442,6 +473,10 @@ def aggiorna_risultati(batch: RisultatiBatch):
     """
     ids = [u.id for u in batch.risultati]
     info_prima = {r["id"]: r for r in info_partite(ids)}
+    # Prima di scrivere: nessuna sfida andata/ritorno può restare in parità senza
+    # rigori (la propagazione non saprebbe chi far passare). Si rifiuta tutto il
+    # blocco, così non resta uno stato scritto a metà.
+    _controlla_sfide_andata_ritorno(info_prima, {u.id: u.risultato for u in batch.risultati})
 
     aggiornate = 0
     for u in batch.risultati:
@@ -601,7 +636,9 @@ def _giornate_state(df, giornate: list[str]) -> dict:
 
 def _winners_by_ordine(df, andata_g: str, ritorno_g: str) -> dict:
     """Vincitore (aggregato andata/ritorno) di ogni sfida, indicizzato per il
-    `ordine` (= ramo del tabellone)."""
+    `ordine` (= ramo del tabellone). Lo usano i generatori del turno
+    successivo: una sfida in parità senza rigori blocca la generazione con un
+    409 esplicito invece di lasciar scegliere un vincitore."""
     andate = df[df["giornata"] == andata_g]
     ritorni = df[df["giornata"] == ritorno_g]
     out: dict = {}
@@ -610,7 +647,11 @@ def _winners_by_ordine(df, andata_g: str, ritorno_g: str) -> dict:
         match = ritorni[ritorni["ordine"] == k]
         if match.empty:
             continue
-        out[k] = _aggregato_vincitore(a, match.iloc[0])
+        try:
+            out[k] = _aggregato_vincitore(a, match.iloc[0])
+        except RitornoInParita as e:
+            raise HTTPException(409, f"{str(e)[0].upper()}{str(e)[1:]}. Correggi il ritorno (supplementari "
+                                     "o rigori) prima di generare il turno successivo.") from e
     return out
 
 
@@ -1633,14 +1674,18 @@ SUPERCUP_STEPS = [
     ("semifinali", "Semifinali", ["Semifinale SuperCup"]),
     ("finale",     "Finale",     ["Finale SuperCup"]),
 ]
-# (chiave interna comp → giornata della finale che ne determina la vincitrice)
+# (competizione → giornata della finale che ne determina la vincitrice). Le
+# chiavi sono i nomi delle competizioni, non sigle: Galactic Cup e Galactic
+# Champions Cup sono due competizioni diverse e le sigle GC/CC si scambiano
+# facilmente. Le chiavi restano interne (non sono salvate da nessuna parte).
 SUPERCUP_FONTI = {
-    "GL": "Finale League",
-    "CC": "Fase 3 - Finale",
-    "GC": "Finale Cup",
-    "KL": "Final Four - Finale",
+    "galactic league": "Finale League",
+    "galactic champions cup": "Fase 3 - Finale",
+    "galactic cup": "Finale Cup",
+    "Kings League": "Final Four - Finale",
 }
-SUPERCUP_IMPORTANZA = ["GL", "CC", "GC", "KL"]  # ordine di importanza decrescente
+SUPERCUP_IMPORTANZA = ["galactic league", "galactic champions cup", "galactic cup",
+                       "Kings League"]  # ordine di importanza decrescente
 
 
 def _riga_supercup(giornata: str, casa: str, trasf: str, ordine: int) -> dict:
@@ -1701,8 +1746,9 @@ def _genera_supercup_semifinali(stagione: int, df, rng) -> list:
             participants.add(s)
 
     return [
-        _riga_supercup("Semifinale SuperCup", slot_team["GL"], slot_team["GC"], 0),  # SF1
-        _riga_supercup("Semifinale SuperCup", slot_team["KL"], slot_team["CC"], 1),  # SF2
+        # SF1: League contro Galactic Cup; SF2: Kings League contro Galactic Champions Cup
+        _riga_supercup("Semifinale SuperCup", slot_team["galactic league"], slot_team["galactic cup"], 0),
+        _riga_supercup("Semifinale SuperCup", slot_team["Kings League"], slot_team["galactic champions cup"], 1),
     ]
 
 
@@ -2684,10 +2730,18 @@ def _flip_risultato(ris: str) -> str:
     return re.sub(r"(\d+)-(\d+)", lambda m: f"{m.group(2)}-{m.group(1)}", ris)
 
 
+class RitornoInParita(ValueError):
+    """Sfida andata/ritorno con l'aggregato in parità e il ritorno senza rigori:
+    il risultato è incoerente (doveva andare ai supplementari e, se ancora pari,
+    ai rigori). Nessun vincitore si sceglie: chi chiama blocca l'avanzamento."""
+
+
 def _aggregato_vincitore(andata_row, ritorno_row) -> Optional[str]:
     """
-    Vincitore di una sfida andata/ritorno calcolato sull'aggregato.
-    Pareggio aggregato → decide il risultato del ritorno (rigori inclusi).
+    Vincitore di una sfida andata/ritorno calcolato sull'aggregato (gol dei
+    supplementari compresi, nessuna regola dei gol in trasferta).
+    None se manca un risultato. Aggregato pari: decidono i rigori del ritorno;
+    senza rigori solleva RitornoInParita.
     """
     def parse(ris: str):
         m = re.match(r"^(\d+)-(\d+)", str(ris))
@@ -2708,12 +2762,17 @@ def _aggregato_vincitore(andata_row, ritorno_row) -> Optional[str]:
         return a_casa
     if casa_agg < trasf_agg:
         return a_trasf
-    # Aggregato pari → decide il ritorno (anche rigori)
+    # Aggregato pari: decidono solo i rigori del ritorno
+    if not re.search(r"\((\d+)-(\d+)\)", str(ritorno_row["risultato"])):
+        raise RitornoInParita(
+            f"ritorno in parità senza supplementari/rigori: {a_casa}-{a_trasf} {andata_row['risultato']}, "
+            f"ritorno {ritorno_row['squadra_casa']}-{ritorno_row['squadra_trasferta']} {ritorno_row['risultato']} "
+            f"(aggregato {casa_agg}-{trasf_agg})")
     return _winner_of_match(ritorno_row)
 
 
 def _semifinaliste_due_legs(comp_df, andata_g: str, ritorno_g: str) -> list[str]:
-    """Perdenti delle due semifinali andata/ritorno (per GL e GC)."""
+    """Perdenti delle due semifinali andata/ritorno (Galactic League e Galactic Cup)."""
     andate = comp_df[comp_df["giornata"] == andata_g]
     ritorni = comp_df[comp_df["giornata"] == ritorno_g].copy()
     used_ritorno_idx: set = set()
@@ -2725,7 +2784,10 @@ def _semifinaliste_due_legs(comp_df, andata_g: str, ritorno_g: str) -> list[str]
                 continue
             if {ritorno["squadra_casa"], ritorno["squadra_trasferta"]} == pair:
                 used_ritorno_idx.add(idx)
-                winner = _aggregato_vincitore(andata, ritorno)
+                try:
+                    winner = _aggregato_vincitore(andata, ritorno)
+                except RitornoInParita:
+                    winner = None          # statistica: sfida incoerente, nessun perdente
                 if winner is not None:
                     losers = list(pair - {winner})
                     if losers:
@@ -3316,7 +3378,12 @@ def _verifica_turno(stagione: int, competizione: str, giornate: list[str]) -> li
             problemi.append(f"{nome} ({r['risultato']}) non ha un vincitore: le parità richiedono i rigori")
         elif tipo == _RITORNO:
             a = per_coppia.get((r["giornata"].replace("Ritorno", "Andata"), r["squadra_trasferta"], r["squadra_casa"]))
-            if a is None or _aggregato_vincitore(a, r) is None:
+            try:
+                deciso = a is not None and _aggregato_vincitore(a, r) is not None
+            except RitornoInParita as e:
+                problemi.append(str(e))
+                continue
+            if not deciso:
                 problemi.append(f"{nome} ({r['risultato']}) non decide la sfida andata/ritorno")
     return problemi
 

@@ -823,7 +823,7 @@ export default function Competizioni() {
           {/* Legenda */}
           {rankingType === "stagionale" ? (
             <p className="text-xs text-slate-500 mt-3 hidden md:block">
-              GL = Galactic League · GC = Galactic Cup · KL = Kings League · CC = Champions Cup · SC = SuperCup
+              GL = Galactic League · GC = Galactic Cup · KL = Kings League · CC = Galactic Champions Cup · SC = SuperCup
             </p>
           ) : (
             <p className="text-xs text-slate-500 mt-3">
