@@ -240,9 +240,18 @@ Cronologia dei formati ricostruita dai dati (partite per stagione):
 | S2 → S3 | Cup of 8 (8 squadre, 7 partite) sostituita da Cup of 10 (10 squadre, 9 partite) | coppa minore |
 | S3 → S4 | Kings League: "Playout Lega B – Finali", solo in S4 (2 partite) | trascurabile |
 | S4 → S5 | Kings League da due leghe (A 16, B 20) a tre (A 16, B 12, C 8); playoff/playout A-B e B-C | tutte le 36 squadre |
+| S4 → S5 | Galactic Champions Cup, fase 2: le seconde della fase 1 tutte in fascia 2 (prima distribuite per ranking nelle fasce 2–4; le prime sempre in fascia 1) | 24 squadre |
+| S4 → S5 | Galactic Champions Cup, fase 2: nessuna coppia già incontrata nella fase 1 (prima 1–5 coppie a stagione) | 24 squadre |
 
 Le altre competizioni hanno lo stesso numero di partite e di squadre in tutte
-le 12 stagioni. Simone conferma il cambiamento di S5.
+le 12 stagioni. Simone conferma il cambiamento di S5. I due cambi della fase 2
+della Champions sono una sua scelta, fatta insieme all'introduzione della Lega
+C: coincidono con la rottura di S5 già nel modello e non chiedono altro.
+
+Evento noto, non modellato: da S6 i risultati sono inseriti direttamente
+nell'app. Nella fase 1 della
+Champions questo significa compilazione in blocco, senza la classifica davanti
+(10.10).
 
 Modello scelto: innovazioni gaussiane, scala s = 0,03, moltiplicata per m = 3
 per **tutte** le squadre nel passaggio S4 → S5 (scala effettiva ≈ 0,09).
@@ -404,14 +413,33 @@ restino in testa e Twister, Titanium e Kobalts in fondo. Il riferimento è la
 
 ### 10.10 Rotazione delle formazioni nella prima fase a gironi della Champions
 
-**Meccanismo (dall'autore).** Nella prima fase a gironi della Champions Cup
-(gironi da 6, passano in 4) Simone schierava formazioni rimaneggiate; nelle
-fasi che contano, la migliore. Nella fase 1 il favorito rende quindi meno di
-quanto dice la sua forza. Non è un effetto da "partite senza posta in gioco":
-la struttura a fasce (1–8 agli ottavi, 9–16 playoff con il ritorno in casa,
-17–24 playoff, 25–28 secondo turno di Galactic Cup l'anno dopo) rende quasi
-ogni partita decisiva. Le prime forze sono esentate in pratica: la seconda
-squadra di una big resta superiore alla prima squadra di una media.
+**Meccanismo (dall'autore).** La fase 1 della Galactic Champions Cup è fatta di
+6 gironi da 6, con andata e ritorno, e ne passano 4. Lì Simone schierava
+formazioni rimaneggiate; nelle fasi che contano, la migliore. Nella fase 1 il
+favorito rende quindi meno di quanto dice la sua forza. Le prime forze sono
+esentate in pratica: la seconda squadra di una big resta superiore alla prima
+squadra di una media.
+
+**Rotazione, non partite senza posta in gioco** (verifica del 19/11/2026, modello
+senza il termine di rotazione, scarto del favorito in gol a partita; le giornate
+della fase 1 si ricostruiscono solo in S7–S12):
+
+- Lo scarto è presente per tutto il girone, già dalla prima giornata (−0,36),
+  e anche nelle partite in cui nessuna squadra è già decisa (−0,14, z −2,8,
+  915 partite). È rotazione: un atteggiamento fisso sulla fase 1. Le giornate
+  9–10 sono il 20% delle partite e pesano il 33% dello scarto (−0,30 contro
+  −0,15 nelle giornate 1–8, differenza z −1,3): non la maggior parte, quindi
+  il criterio fissato prima della verifica non chiede di rivedere l'ipotesi.
+- In S7–S12 le partite senza posta in gioco non possono agire. Da S6 i
+  risultati sono inseriti direttamente nell'app, e la fase 1 è compilata
+  tutta insieme, senza guardare la classifica. Lo scarto maggiore nelle
+  partite con una squadra già decisa (−0,39 su 165 partite, contro −0,14;
+  differenza z ≈ −1,9) non è significativo e fa da controllo negativo:
+  rumore o confondimento (quelle partite stanno tutte nelle giornate 8–10 e
+  probabilmente hanno divari di forza più ampi; non verificato).
+- Prima di S6 un piccolo effetto da partite già decise è possibile (Simone
+  non esclude di averne tenuto conto, anche senza volerlo), ma non è
+  misurabile: in S1–S6 le giornate non si ricostruiscono. Non è modellato.
 
 **Come è giustificato** (stessa impalcatura della rottura in S5, 10.6): il
 meccanismo esterno sceglie (la rotazione delle formazioni, raccontata
