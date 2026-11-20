@@ -110,7 +110,8 @@ secondo.
   in casa. Non è la media dei gol a partita di una stagione.
 - La media su un calendario reale è più alta soprattutto per Jensen fra le
   squadre: e^(att−dif) mediato su partite fra squadre diverse supera e^0, e
-  le forze della S12 sono disperse (deviazione standard della forza 0,54). È
+  le forze della S12 sono disperse (deviazione standard della forza 0,529:
+  campionaria, divisore n−1, att + dif fra le 36 squadre nella S12, stima 5). È
   lo stesso scarto che si vede nella S12: indice 3,04, gol osservati 3,17.
 - Il Jensen sulle estrazioni è piccolo (+0,018), perché la varianza di μ_13
   (≈ 0,003 in scala log) è piccola.
@@ -118,7 +119,8 @@ secondo.
   invece di 1000.
 
 **La varianza della deriva entra una volta sola.** Stesso calendario (S12),
-forze della S12 (deviazione standard della forza fra squadre 0,54):
+forze della S12 (deviazione standard della forza fra squadre 0,529:
+campionaria, divisore n−1, att + dif fra le 36 squadre nella S12, stima 5):
 
 | | Gol a partita | Rispetto all'indice |
 |---|---|---|

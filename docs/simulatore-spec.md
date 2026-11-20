@@ -1439,13 +1439,36 @@ più diseguale. È la stessa questione che ha portato al richiamo su μ, lasciat
 aperta per le forze.
 
 - Alla scala di Simone conta poco con il cursore a 1. La forza della S12 ha
-  deviazione standard 0,54 fra squadre; ogni stagione aggiunge 2σ²·35/36 ≈
-  0,0013 di varianza. Dopo 20 stagioni simulate la dispersione cresce del 4%,
-  dopo 100 del 20%.
-- Con il cursore a 3 la crescita è del 33% in 20 stagioni e del 121% in 100:
+  deviazione standard 0,529 fra squadre (deviazione standard campionaria,
+  divisore n−1, della forza att + dif fra le 36 squadre nella S12, stima 5);
+  ogni stagione aggiunge 2σ²·35/36 ≈ 0,0013 di varianza. Dopo 20 stagioni
+  simulate la dispersione cresce del 4,4%, dopo 100 del 20,5%.
+- Con il cursore a 3 la crescita è del 35% in 20 stagioni e del 125% in 100:
   un mondo più mobile è anche un mondo che si allarga.
 - Se diventasse un problema, il rimedio ha la stessa forma di quello su μ:
   un richiamo verso zero sulle forze.
+
+**La dispersione storica cala, e non per la penalità** (verifica del
+20/11/2026). La deviazione standard della forza fra le squadre (popolazione,
+36 squadre) scende da 0,568 nella S1 a 0,521 nella S12 (stima 5; 0,519 nella
+S13), con circa metà del calo fra S4 e S5. Il calo c'è già nella stima 4
+(0,568 → 0,534). Non è un effetto della penalità, per tre motivi:
+
+- le stagioni hanno tutte lo stesso numero di partite (587–591), quindi la
+  penalità non ha stagioni più povere da comprimere;
+- l'errore standard medio delle forze ha la forma a U dello smoothing (più alto
+  agli estremi, 0,077 nella S1 e 0,067–0,073 alla fine, più basso al centro),
+  mentre la dispersione scende in modo monotono e la S1, la più incerta, è la
+  più dispersa: una compressione dovuta alla penalità seguirebbe l'errore
+  standard;
+- al netto del rumore della stima (varianza meno errore standard medio al
+  quadrato) la tendenza resta la stessa (0,568 → 0,521).
+
+*Cautela sulla collocazione nel tempo.* La concentrazione del calo in S5
+dipende in parte dal fatto che il modello permette salti grandi solo lì (scala
+effettiva 0,09 nel passaggio S4 → S5): un avvicinamento graduale fra S4 e S6
+verrebbe comunque attribuito alla S5. Il totale del calo è un dato; la sua
+collocazione nel tempo lo è solo in parte.
 
 **Validazione** (`tests/test_pannello.py`, più la migration 008 su Postgres in
 uno schema temporaneo):
