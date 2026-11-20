@@ -1471,3 +1471,22 @@ uno schema temporaneo):
   stesso μ; «Estrai di nuovo» rifà anche il dado del livello;
 - propagazione: un manuale sulla 12 arriva alla 13 e alla 14, con l'elenco;
   uno sulla 10 dichiara che non ha effetto.
+
+### 10.18 Valutazione pre-registrata della stagione 13
+
+Protocollo, congelamento, potenza ed esito in `docs/preregistrazione-s13.md`
+(sezione 7) e in `docs/preregistrazione/`. La S13, scritta a mano da Simone
+dopo il congelamento, è il primo test del simulatore su dati mai visti.
+Nessuna metrica fallisce; il test principale sulla forma passa al limite
+(p = 0,061), guidato da un eccesso di 2-1.
+
+- L'eccesso di 2-1 non è trattato come difetto del modello: il test è passato,
+  e i 2-1 sono anche l'unico punto in cui Simone si è forse sentito
+  influenzato dal sapere che il modello li guarda, quindi la casella è
+  sospettata di contaminazione e non vale come prova contro il modello.
+- La S13 è stata composta più rapidamente delle precedenti: possibile spinta
+  verso i punteggi più ovvi, ipotesi non verificata.
+- Le forze hanno reso un po' meno del previsto (log-score contro la sola media
+  di lega +0,18 contro +0,23, dentro l'intervallo): da riguardare alla
+  prossima stagione nuova.
+- Nessuna modifica al modello in seguito alla valutazione.

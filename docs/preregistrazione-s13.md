@@ -282,3 +282,38 @@ i dati della stima, quindi i risultati sono ottimistici.
   sul livello è quella dell'innovazione e della stima di μ_12.
 - Una stagione sola: per la gerarchia delle squadre il test non dice quasi
   nulla, e per rotazione, η e rigori la potenza è bassa.
+
+## 7. Esito della valutazione (20/11/2026)
+
+Valutazione ufficiale: `docs/preregistrazione/s13-valutazione.json`, commit
+`6942c41`, con il modello congelato in `2f30f23`. Stagione 13: 591 partite,
+tutte manuali, nessuna simulazione o estrazione della deriva prima della
+valutazione. **Nessun fallimento.**
+
+| Metrica | Osservato | Mediana attesa | Intervallo al 95% | Esito |
+|---|---|---|---|---|
+| Gol a partita al 90' | 3,37 | 3,26 | 2,92–3,65 | passa |
+| Forma condizionata al totale (principale) | Σz² 12,10 | | soglia 12,89 | passa, p = 0,061 |
+| Log-score contro B (sola media di lega) | +0,184 | +0,232 | ≥ +0,146 | passa |
+| Log-score contro A (senza deriva) | +0,005 | +0,001 | ≥ −0,011 | passa |
+| DSS contro B | +0,412 | +0,526 | ≥ +0,327 | passa |
+| DSS contro A | +0,011 | +0,003 | ≥ −0,026 | passa |
+
+Controlli di massima: rotazione −0,15 (errore standard 0,13); supplementari 21
+(26,3 attesi con η, 18,4 con η = 0); rigori 7 (7,9 attesi). Tabella non
+condizionata (descrittiva): Σz² 11,4, p 0,19; 2-1 112 contro 87 attesi (z 2,8).
+
+**Note decise con il revisore (nessuna modifica al modello):**
+
+- **L'eccesso di 2-1 non è trattato come difetto del modello.** Il test
+  principale è passato (p = 0,061 contro la soglia dichiarata al 5%), e
+  intervenire su un quasi-fallimento annullerebbe il senso della
+  pre-registrazione. Inoltre Simone ha indicato i 2-1 come l'unico punto in cui
+  si è forse sentito influenzato, sapendo che il modello li guarda. L'unica
+  casella che quasi fa fallire il test è anche la sola sospettata di
+  contaminazione, quindi non può essere usata come prova contro il modello.
+- **La S13 è stata composta più rapidamente delle precedenti:** possibile spinta
+  verso i punteggi più ovvi. Ipotesi non verificata.
+- **Le forze hanno reso un po' meno del previsto** (log-score contro la sola
+  media di lega +0,18 contro +0,23 atteso, dentro l'intervallo): da riguardare
+  alla prossima stagione nuova, non ora.
