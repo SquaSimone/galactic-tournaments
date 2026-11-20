@@ -1,0 +1,83 @@
+{
+  "protocollo": "preregistrazione-s13-1",
+  "stagione": 13,
+  "stagione_base": 12,
+  "commit": "e8d9bdbef21934f672638d6f6f717f194ce97ef1",
+  "modifiche_non_committate": false,
+  "sorgente_valutazione_sha256": "a4773883c727777c123216c9b28414c0254ae9c4af1df0e08b82c246bb57cda0",
+  "stima_id": 4,
+  "stima_impronta": "445e3227cdd8ac9654aed60a856cf954d73b03cadb99b5702c277bb63ca00ffe",
+  "stima_versione_modello": "dinamico-2",
+  "dataset": {
+    "righe": 7082,
+    "sha256": "86aae77307eb9a3f8a9d5dde04f91dd21f26eb319ffd89e3b2ffdef334cf1475"
+  },
+  "distribuzione": {
+    "versione": "congiunta-2",
+    "nomi": [
+      "gamma_2_casa",
+      "gamma_3_casa",
+      "gamma_4_casa",
+      "gamma_5_casa",
+      "gamma_2_trasf",
+      "gamma_3_trasf",
+      "gamma_4_trasf",
+      "gamma_5_trasf",
+      "psi_|1|",
+      "psi_+2",
+      "psi_+3",
+      "psi_>=+4",
+      "psi_-2",
+      "psi_-3",
+      "psi_<=-4",
+      "eta_eliminazioni"
+    ],
+    "parametri": [
+      -0.18519527421313045,
+      -0.574607375857146,
+      -0.9291490635190082,
+      -2.208734985176958,
+      -0.5012005616165883,
+      -0.655519121979445,
+      -1.5385655865237018,
+      -2.6325555540796426,
+      -0.02861333930119838,
+      0.16558762748707395,
+      0.18192583319933092,
+      -0.3910870395077427,
+      0.5782025324365805,
+      0.22670570618706418,
+      -0.6873516210986639,
+      0.52665899314426
+    ],
+    "r_supplementari": 0.5962542329385215,
+    "kappa_tie": 0.29052520901289364
+  },
+  "cursori": {
+    "conteggi": 1.0,
+    "scarto": 1.0,
+    "eliminazioni": 1.0
+  },
+  "deriva": {
+    "s": 0.03,
+    "phi": 0.7209602444468761,
+    "sigma_componente": 0.025472813350750804
+  },
+  "livello": {
+    "mu_medio": 0.4203575138910663,
+    "tau": 0.06488825244107786,
+    "rho": 0.6,
+    "sigma": 0.05191060195286229
+  },
+  "motore": {
+    "versione_forma": "congiunta-2",
+    "versione_parser": "1",
+    "soglia_bordo": 1e-14,
+    "p_rigori_casa": 0.5,
+    "supporto": 40
+  },
+  "estrazioni": 1000,
+  "stagioni_per_estrazione": 2,
+  "seme": 20261120,
+  "numpy": "2.5.4"
+}
