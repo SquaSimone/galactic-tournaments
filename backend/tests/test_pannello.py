@@ -50,7 +50,7 @@ def test_ogni_endpoint_del_pannello_lascia_partite_identiche(mondo):
     """Si enumerano le rotte del pannello; ciascuna, chiamata davvero, lascia
     la tabella partite identica. Una rotta nuova senza caso fa fallire il test."""
     rotte = {(r.path, m): r.endpoint for r in main.app.routes
-             if r.path.startswith(("/api/forze", "/api/impostazioni")) for m in r.methods}
+             if r.path.startswith(("/api/forze", "/api/impostazioni", "/api/pannello")) for m in r.methods}
     casi = [
         (("/api/forze/stagione", "POST"), P.CreaStagioneRequest(stagione=13)),
         (("/api/forze", "GET"), 13),
@@ -59,6 +59,9 @@ def test_ogni_endpoint_del_pannello_lascia_partite_identiche(mondo):
         (("/api/forze/manuale", "PUT"), P.ManualeRequest(squadra_id=PULLSAR, stagione=13, att=0.5)),
         (("/api/impostazioni/simulatore", "PUT"), P.ImpostazioniRequest(cursori={"scarto": 0.5})),
         (("/api/impostazioni/simulatore", "GET"), None),
+        (("/api/pannello/stato", "GET"), None),
+        (("/api/pannello/storia", "GET"), None),
+        (("/api/pannello/anteprima-deriva", "GET"), 14),
     ]
     assert set(rotte) == {k for k, _ in casi}, "rotta del pannello senza caso nel test del confine"
     prima = _partite(mondo)

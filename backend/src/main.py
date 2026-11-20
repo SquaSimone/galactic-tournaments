@@ -3282,6 +3282,8 @@ def _con_esito(fn):
         raise HTTPException(409, {"messaggio": str(e)})
     except servizio.SimulazioneNonPossibile as e:
         raise HTTPException(409, {"messaggio": str(e)})
+    except servizio.StagioneSottoTest as e:
+        raise HTTPException(403, {"messaggio": str(e)})
 
 
 def _impronta(endpoint: str, req: BaseModel, extra: Optional[dict] = None) -> str:
@@ -3441,6 +3443,7 @@ def simula_partita(req: SimulaPartitaRequest):
         if not righe:
             raise HTTPException(404, f"Partita {req.id} inesistente.")
         r = righe[0]
+        servizio.controlla_visibile(int(r["stagione"]))
         if dbm.scritta_a_mano(r):
             raise servizio.SimulazioneNonPossibile(
                 f"La partita {req.id} ({r['squadra_casa']}-{r['squadra_trasferta']}, {r['risultato']}) è scritta "
@@ -3459,6 +3462,7 @@ def simula_giornata(req: SimulaGiornataRequest):
     """Simula le partite non manuali di una giornata: riempie gli slot vuoti e
     risimula quelle già simulate (con i turni successivi annullati)."""
     def esegui():
+        servizio.controlla_visibile(req.stagione)
         ctx = servizio.contesto_motore(req.cursori, req.seme)
         imp = _impronta("giornata", req, ctx.parametri())
         ambito = {"stagione": req.stagione, "competizione": req.competizione, "giornata": req.giornata}
@@ -3524,6 +3528,7 @@ def simula_stagione(req: SimulaStagioneRequest):
     solo turni completi. In anteprima l'intera stagione gira in una
     transazione annullata."""
     def esegui():
+        servizio.controlla_visibile(req.stagione)
         ctx = servizio.contesto_motore(req.cursori, req.seme)
         imp = _impronta("stagione", req, ctx.parametri())
         ambito = {"stagione": req.stagione, "max_turni": req.max_turni}
@@ -3578,6 +3583,7 @@ def annulla_simulazione(req: AnnullaRequest):
     parte) di una giornata o di una stagione: tornano slot vuoti; i turni che
     ne dipendono si cancellano. Le partite manuali non si toccano mai."""
     def esegui():
+        servizio.controlla_visibile(req.stagione)
         if req.giornata is not None and req.competizione is None:
             raise servizio.SimulazioneNonPossibile("per annullare una giornata serve anche la competizione")
         imp = _impronta("annulla", req)

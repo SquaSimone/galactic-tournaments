@@ -5,8 +5,9 @@ import Competizioni from "./pages/Competizioni";
 import Cumulate from "./pages/Cumulate";
 import StoricoCompetizioni from "./pages/StoricoCompetizioni";
 import AlboOro from "./pages/AlboOro";
+import Pannello from "./pages/Pannello";
 
-type TabKey = "import" | "genera" | "competizioni" | "cumulate" | "storico" | "albo-oro";
+type TabKey = "import" | "genera" | "competizioni" | "cumulate" | "storico" | "albo-oro" | "pannello";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "import", label: "Importa Stagione" },
@@ -15,10 +16,17 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "cumulate", label: "Statistiche Cumulate" },
   { key: "storico", label: "Competizioni" },
   { key: "albo-oro", label: "Albo d'Oro" },
+  { key: "pannello", label: "Pannello forze" },
 ];
 
+// La scheda iniziale si può indicare nell'indirizzo (es. #pannello).
+const tabIniziale = (): TabKey => {
+  const h = window.location.hash.replace("#", "");
+  return (TABS.find((t) => t.key === h)?.key ?? "import") as TabKey;
+};
+
 function App() {
-  const [activeTab, setActiveTab] = useState<TabKey>("import");
+  const [activeTab, setActiveTab] = useState<TabKey>(tabIniziale);
 
   return (
     <div className="min-h-screen text-white">
@@ -53,6 +61,7 @@ function App() {
         {activeTab === "cumulate" && <Cumulate />}
         {activeTab === "storico" && <StoricoCompetizioni />}
         {activeTab === "albo-oro" && <AlboOro />}
+        {activeTab === "pannello" && <Pannello />}
       </main>
     </div>
   );

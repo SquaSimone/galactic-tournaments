@@ -786,6 +786,21 @@ deriva_stagioni = Table(
     CheckConstraint("cursore_livello >= 0 AND cursore_livello <= 3", name="ck_deriva_cursore_livello"),
 )
 
+# Stagioni sotto test (pre-registrazione, migration 010): mentre una stagione è
+# sotto test, forze, estrazioni e previsioni di quella stagione e delle
+# successive non si vedono né si modificano. Registro: una riga per
+# attivazione, mai cancellata; si chiude con la data di disattivazione e il
+# report di valutazione. Al più una attiva.
+stagioni_sotto_test = Table(
+    "stagioni_sotto_test", _meta_simulatore,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("stagione", Integer, nullable=False),
+    Column("attivata", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    Column("nota", Text),
+    Column("disattivata", DateTime(timezone=True)),
+    Column("valutazione", Text),            # report che ha permesso la disattivazione
+)
+
 # Posizione corrente dei cursori della distribuzione (una riga). Gli endpoint
 # di simulazione la usano quando la richiesta non ne indica una.
 impostazioni_simulatore = Table(
@@ -849,7 +864,8 @@ def _ensure_forze_tables(conn) -> None:
     _ensure_squadre_table(conn)
     _seed_squadre(conn, RegistroSquadre.da_file())
     _meta_simulatore.create_all(conn, tables=[stime_modello, estrazioni_deriva, forze_squadra, stima_corrente,
-                                              deriva_stagioni, impostazioni_simulatore], checkfirst=True)
+                                              deriva_stagioni, impostazioni_simulatore, stagioni_sotto_test],
+                                checkfirst=True)
     _ensure_deriva(conn)
     # Database con stime ma senza puntatore (prima della migration 005): la
     # corrente è quella i cui valori stanno in forze_squadra.
@@ -1152,3 +1168,34 @@ def partite_simulate_da(stagione: int) -> dict[int, int]:
                                   "AND origine <> 'manuale' GROUP BY stagione ORDER BY stagione"),
                              {"s": stagione}).fetchall()
         return {int(s): int(n) for s, n in righe}
+
+
+# ── Stagione sotto test (migration 010) ──────────────────────────────────────
+
+def stagione_sotto_test() -> dict | None:
+    """La stagione sotto test attiva ({id, stagione, attivata, nota}) o None."""
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        r = conn.execute(text("SELECT id, stagione, attivata, nota FROM stagioni_sotto_test "
+                              "WHERE disattivata IS NULL ORDER BY id DESC")).mappings().first()
+        return None if r is None else dict(r)
+
+
+def attiva_sotto_test(stagione: int, nota: str | None = None) -> int:
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        attiva = conn.execute(text("SELECT stagione FROM stagioni_sotto_test WHERE disattivata IS NULL")).scalar()
+        if attiva is not None:
+            raise ValueError(f"la stagione {attiva} è già sotto test: disattivala prima (dopo la valutazione)")
+        return int(conn.execute(insert(stagioni_sotto_test).values(stagione=stagione, nota=nota))
+                   .inserted_primary_key[0])
+
+
+def disattiva_sotto_test(stagione: int, valutazione: str) -> None:
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        n = conn.execute(text("UPDATE stagioni_sotto_test SET disattivata = CURRENT_TIMESTAMP, valutazione = :v "
+                              "WHERE disattivata IS NULL AND stagione = :s"),
+                         {"v": valutazione, "s": stagione}).rowcount
+        if n != 1:
+            raise ValueError(f"la stagione {stagione} non è sotto test")

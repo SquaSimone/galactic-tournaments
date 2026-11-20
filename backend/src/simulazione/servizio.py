@@ -40,6 +40,23 @@ class SimulazioneNonPossibile(ValueError):
     """Messaggio per l'interfaccia: che cosa manca e che cosa fare."""
 
 
+class StagioneSottoTest(PermissionError):
+    """La stagione richiesta è sotto test (o successiva a quella sotto test):
+    forze, estrazioni e previsioni non si vedono né si modificano (403)."""
+
+
+def controlla_visibile(stagione: int) -> None:
+    """Unico controllo per pannello e simulazione. Anche le stagioni dopo
+    quella sotto test sono nascoste: le loro forze partono dalle sue."""
+    t = db.stagione_sotto_test()
+    if t is not None and stagione >= t["stagione"]:
+        raise StagioneSottoTest(
+            f"La stagione {t['stagione']} è sotto test (pre-registrazione): forze, estrazioni e previsioni "
+            f"della stagione {t['stagione']} e delle successive non sono visibili né modificabili finché la "
+            "valutazione non è fatta. Si disattiva solo dopo la valutazione, con "
+            f"python -m src.simulazione.sotto_test disattiva --stagione {t['stagione']} --valutazione <report>.")
+
+
 def chiave_partita(stagione: int, competizione: str, giornata: str, casa: int, trasferta: int) -> str:
     return json.dumps(["partita", stagione, competizione, giornata, casa, trasferta], ensure_ascii=False)
 

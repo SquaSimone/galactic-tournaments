@@ -1,0 +1,574 @@
+import { useEffect, useMemo, useState } from "react";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
+
+// ── Tipi delle risposte del backend (src/simulazione/pannello.py) ─────────────
+
+type StagioneInfo = { stagione: number; tipo: "stimata" | "creata" | "non creata"; visibile: boolean };
+type Stato = {
+  stima: { id: number; nota: string | null; creata: string; versione_modello: string };
+  ultima_stagione_stimata: number;
+  stagioni: StagioneInfo[];
+  sotto_test: { stagione: number; attivata: string; nota: string | null } | null;
+  deriva: { sigma_componente: number; neutro: number; massimo: number };
+};
+type Squadra = {
+  id: number; nome: string; att: number; dif: number; forza: number; provenienza: string;
+  variazione: number | null; se_forza: number | null; rango: number;
+};
+type Forze = {
+  stagione: number; tipo: string; squadre: Squadra[];
+  deriva: { cursore: number | null; estrazione: { tentativo: number; cursore_livello: number } | null } | null;
+  livello: { mu: number; gol_attesi: number; cursore?: number | null };
+  partite_simulate: Record<string, number>;
+  propagazione: { stagioni: number[]; messaggio: string };
+};
+type Storia = {
+  stagioni: number[]; nascoste_da: number | null;
+  squadre: { id: number; nome: string; forze: { stagione: number; forza: number; se: number | null }[] }[];
+};
+type Anteprima = {
+  stagione: number; operazione: string; tentativo: number; cursore: number; cursore_livello: number;
+  impronta: string; calendario_usato: number;
+  gol_attesi: {
+    questa_estrazione: number; media: number; mediana: number; intervallo_95: [number, number];
+    stagione_prima: number; stagione_prima_osservati: number | null;
+  };
+  dispersione_forze: {
+    questa_estrazione: number; media: number; mediana: number; intervallo_95: [number, number]; stagione_prima: number;
+  };
+  squadre_che_si_muovono_di_piu: { id: number; nome: string; variazione_forza: number }[];
+  manuali_invariate: number; nota: string;
+};
+
+async function chiama<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, init);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const d = body?.detail;
+    throw new Error(typeof d === "string" ? d : d?.messaggio ?? `errore ${res.status}`);
+  }
+  return body as T;
+}
+
+const f2 = (v: number | null | undefined, d = 3) => (v === null || v === undefined ? "—" : v.toFixed(d));
+const segno = (v: number | null | undefined, d = 3) =>
+  v === null || v === undefined ? "—" : (v > 0 ? "+" : "") + v.toFixed(d);
+
+const PROVENIENZA: Record<string, { label: string; cls: string }> = {
+  stimata: { label: "stimata", cls: "bg-sky-500/15 text-sky-200 border-sky-500/30" },
+  manuale: { label: "a mano", cls: "bg-amber-500/15 text-amber-200 border-amber-500/30" },
+  estratta: { label: "estratta", cls: "bg-violet-500/15 text-violet-200 border-violet-500/30" },
+  precedente: { label: "come la prima", cls: "bg-slate-500/15 text-slate-300 border-slate-500/30" },
+};
+
+type Colonna = "rango" | "nome" | "forza" | "att" | "dif" | "se_forza" | "variazione" | "provenienza";
+
+// ── Pagina ────────────────────────────────────────────────────────────────────
+
+export default function Pannello() {
+  const [stato, setStato] = useState<Stato | null>(null);
+  const [stagione, setStagione] = useState<number | null>(null);
+  const [forze, setForze] = useState<Forze | null>(null);
+  const [storia, setStoria] = useState<Storia | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+  const [ordina, setOrdina] = useState<{ col: Colonna; giu: boolean }>({ col: "forza", giu: true });
+  // collegamento diretto: ?stagione=12&squadra=16#pannello
+  const parametri = new URLSearchParams(window.location.search);
+  const [selezionata, setSelezionata] = useState<number | null>(
+    parametri.get("squadra") ? Number(parametri.get("squadra")) : null,
+  );
+  const [versione, setVersione] = useState(0); // ricarica dopo una scrittura
+
+  useEffect(() => {
+    chiama<Stato>("/pannello/stato")
+      .then((s) => {
+        setStato(s);
+        setStagione((cur) => cur ?? (Number(parametri.get("stagione")) || s.ultima_stagione_stimata));
+      })
+      .catch((e) => setErrore(e.message));
+    chiama<Storia>("/pannello/storia").then(setStoria).catch(() => setStoria(null));
+  }, [versione]);
+
+  useEffect(() => {
+    if (stagione === null) return;
+    setForze(null);
+    chiama<Forze>(`/forze?stagione=${stagione}`)
+      .then((f) => { setForze(f); setErrore(null); })
+      .catch((e) => setErrore(e.message));
+  }, [stagione, versione]);
+
+  const squadreOrdinate = useMemo(() => {
+    if (!forze) return [];
+    const v = [...forze.squadre];
+    const { col, giu } = ordina;
+    v.sort((a, b) => {
+      const x = a[col] as number | string | null, y = b[col] as number | string | null;
+      if (x === null) return 1;
+      if (y === null) return -1;
+      const c = typeof x === "string" ? x.localeCompare(y as string) : (x as number) - (y as number);
+      return giu ? -c : c;
+    });
+    return v;
+  }, [forze, ordina]);
+
+  const info = stato?.stagioni.find((s) => s.stagione === stagione);
+  const nuova = stato?.stagioni.find((s) => s.tipo === "non creata" && s.visibile)?.stagione ?? null;
+  const ultimaCreata = stato?.stagioni.filter((s) => s.tipo === "creata" && s.visibile).map((s) => s.stagione).pop() ?? null;
+
+  return (
+    <div>
+      <div className="flex items-end justify-between mb-6 flex-wrap gap-4">
+        <div>
+          <h1 className="text-5xl font-bold text-cyan-300 tracking-wide drop-shadow-[0_0_30px_rgba(103,232,249,0.3)]">
+            Pannello delle forze
+          </h1>
+          <p className="text-slate-400 mt-1 text-sm">
+            Le forze che il simulatore usa, da dove vengono, e la deriva per la stagione nuova.
+            Ogni scrittura passa da un'anteprima con conferma.
+          </p>
+        </div>
+      </div>
+
+      {/* Stagione sotto test: avviso ben visibile */}
+      {stato?.sotto_test && (
+        <div className="rounded-2xl border-2 border-rose-500/60 bg-rose-500/10 p-5 mb-6">
+          <div className="text-rose-200 font-semibold text-lg">
+            ⛔ Stagione {stato.sotto_test.stagione} sotto test
+          </div>
+          <p className="text-rose-100/80 text-sm mt-1">
+            Forze, estrazioni e previsioni della stagione {stato.sotto_test.stagione} e delle successive sono
+            nascoste finché la valutazione non è fatta. {stato.sotto_test.nota}
+          </p>
+        </div>
+      )}
+
+      <StatoPannello stato={stato} stagione={stagione} setStagione={setStagione} info={info} />
+
+      {errore && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-200 p-4 mb-6 text-sm">{errore}</div>
+      )}
+
+      {forze && (
+        <TabellaSquadre
+          forze={forze}
+          righe={squadreOrdinate}
+          ordina={ordina}
+          setOrdina={setOrdina}
+          selezionata={selezionata}
+          setSelezionata={setSelezionata}
+        />
+      )}
+
+      {storia && (
+        <GraficoStoria storia={storia} selezionata={selezionata} setSelezionata={setSelezionata} />
+      )}
+
+      {stato && (
+        <NuovaStagione
+          stato={stato}
+          nuova={nuova}
+          ultimaCreata={ultimaCreata}
+          dopoScrittura={(s) => { setVersione((v) => v + 1); setStagione(s); }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── Stato ─────────────────────────────────────────────────────────────────────
+
+function StatoPannello({ stato, stagione, setStagione, info }: {
+  stato: Stato | null; stagione: number | null; setStagione: (s: number) => void; info?: StagioneInfo;
+}) {
+  if (!stato) return <div className="text-slate-400 mb-6">Caricamento…</div>;
+  return (
+    <div className="rounded-2xl bg-slate-900/50 border border-slate-700 p-5 mb-6 grid md:grid-cols-3 gap-5">
+      <div>
+        <div className="text-xs uppercase tracking-wider text-slate-400 mb-2">Stagione</div>
+        <select
+          value={stagione ?? ""}
+          onChange={(e) => setStagione(Number(e.target.value))}
+          className="px-4 py-2 rounded-lg bg-slate-800 border border-slate-600 text-white focus:outline-none focus:border-cyan-400"
+        >
+          {stato.stagioni.map((s) => (
+            <option key={s.stagione} value={s.stagione} disabled={!s.visibile || s.tipo === "non creata"}>
+              {s.stagione} · {s.visibile ? s.tipo : "nascosta (sotto test)"}
+            </option>
+          ))}
+        </select>
+        {info && (
+          <div className="text-xs text-slate-400 mt-2">
+            {info.tipo === "stimata" && "Forze stimate dai risultati scritti a mano (più le correzioni a mano)."}
+            {info.tipo === "creata" && "Stagione futura: forze della stagione prima più la deriva estratta."}
+          </div>
+        )}
+      </div>
+      <div>
+        <div className="text-xs uppercase tracking-wider text-slate-400 mb-2">Stima in uso</div>
+        <div className="text-cyan-300 font-mono text-lg">stima {stato.stima.id}</div>
+        <div className="text-xs text-slate-400 mt-1">{stato.stima.nota}</div>
+        <div className="text-xs text-slate-500 mt-1">ultima stagione stimata: S{stato.ultima_stagione_stimata}</div>
+      </div>
+      <div>
+        <div className="text-xs uppercase tracking-wider text-slate-400 mb-2">Da dove vengono le forze</div>
+        <div className="flex flex-wrap gap-2">
+          {Object.values(PROVENIENZA).map((p) => (
+            <span key={p.label} className={"px-2 py-0.5 rounded border text-xs " + p.cls}>{p.label}</span>
+          ))}
+        </div>
+        <div className="text-xs text-slate-500 mt-2">
+          Precedenza: a mano › stimata › stagione prima + deriva estratta.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Squadre ───────────────────────────────────────────────────────────────────
+
+function TabellaSquadre({ forze, righe, ordina, setOrdina, selezionata, setSelezionata }: {
+  forze: Forze; righe: Squadra[];
+  ordina: { col: Colonna; giu: boolean }; setOrdina: (o: { col: Colonna; giu: boolean }) => void;
+  selezionata: number | null; setSelezionata: (id: number | null) => void;
+}) {
+  const testa = (col: Colonna, label: string, destra = true) => (
+    <th
+      onClick={() => setOrdina({ col, giu: ordina.col === col ? !ordina.giu : true })}
+      className={"py-2 px-3 cursor-pointer select-none hover:text-white " + (destra ? "text-right" : "text-left")}
+    >
+      {label}{ordina.col === col ? (ordina.giu ? " ▾" : " ▴") : ""}
+    </th>
+  );
+  const simulate = Object.entries(forze.partite_simulate);
+  return (
+    <div className="rounded-2xl bg-slate-900/50 border border-slate-700 p-5 mb-6">
+      <div className="flex items-baseline justify-between flex-wrap gap-2 mb-3">
+        <h2 className="text-xl font-semibold text-white">Squadre — stagione {forze.stagione}</h2>
+        <div className="text-xs text-slate-400">
+          Livello: μ {f2(forze.livello.mu)} · {f2(forze.livello.gol_attesi, 2)} gol a partita fra due squadre medie, in casa
+        </div>
+      </div>
+      {simulate.length > 0 && (
+        <div className="text-xs text-amber-200/80 mb-3">
+          Partite simulate con queste forze: {simulate.map(([s, n]) => `${n} nella S${s}`).join(", ")}.
+        </div>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-slate-400 text-xs uppercase tracking-wider border-b border-slate-700">
+            <tr>
+              {testa("rango", "#")}
+              {testa("nome", "Squadra", false)}
+              {testa("forza", "Forza")}
+              {testa("att", "Attacco")}
+              {testa("dif", "Difesa")}
+              {testa("se_forza", "Err. std")}
+              {testa("variazione", "Δ stag. prima")}
+              {testa("provenienza", "Provenienza", false)}
+            </tr>
+          </thead>
+          <tbody>
+            {righe.map((q) => {
+              const p = PROVENIENZA[q.provenienza] ?? PROVENIENZA.stimata;
+              const sel = q.id === selezionata;
+              return (
+                <tr
+                  key={q.id}
+                  onClick={() => setSelezionata(sel ? null : q.id)}
+                  className={"border-b border-slate-800 cursor-pointer " + (sel ? "bg-cyan-500/10" : "hover:bg-white/5")}
+                >
+                  <td className="py-1.5 px-3 text-right text-slate-500 font-mono">{q.rango}</td>
+                  <td className={"py-1.5 px-3 " + (sel ? "text-cyan-200 font-semibold" : "text-white")}>{q.nome}</td>
+                  <td className="py-1.5 px-3 text-right font-mono text-cyan-200">{f2(q.forza)}</td>
+                  <td className="py-1.5 px-3 text-right font-mono text-slate-300">{f2(q.att)}</td>
+                  <td className="py-1.5 px-3 text-right font-mono text-slate-300">{f2(q.dif)}</td>
+                  <td className="py-1.5 px-3 text-right font-mono text-slate-400">{f2(q.se_forza)}</td>
+                  <td className={"py-1.5 px-3 text-right font-mono " + ((q.variazione ?? 0) > 0 ? "text-emerald-300" : (q.variazione ?? 0) < 0 ? "text-rose-300" : "text-slate-400")}>
+                    {segno(q.variazione)}
+                  </td>
+                  <td className="py-1.5 px-3"><span className={"px-2 py-0.5 rounded border text-xs " + p.cls}>{p.label}</span></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="text-xs text-slate-500 mt-3">
+        Le variazioni fra stagioni stimate sono piccole perché la stima le regolarizza: non vuol dire che le
+        squadre non siano cambiate. Clicca una squadra per vederne la storia nel grafico qui sotto. Gli errori
+        standard sono quelli della stima; per le stagioni future le forze sono lo stato del mondo estratto, non
+        intervalli di previsione.
+      </div>
+    </div>
+  );
+}
+
+// ── Storia della forza ────────────────────────────────────────────────────────
+
+function GraficoStoria({ storia, selezionata, setSelezionata }: {
+  storia: Storia; selezionata: number | null; setSelezionata: (id: number | null) => void;
+}) {
+  const W = 1000, H = 340, ml = 50, mr = 20, mt = 20, mb = 36;
+  const xs = storia.stagioni;
+  const tutte = storia.squadre.flatMap((q) => q.forze.map((f) => f.forza));
+  const lo = Math.floor(Math.min(...tutte) * 4) / 4, hi = Math.ceil(Math.max(...tutte) * 4) / 4;
+  const X = (s: number) => ml + ((s - xs[0]) / Math.max(1, xs[xs.length - 1] - xs[0])) * (W - ml - mr);
+  const Y = (v: number) => mt + (1 - (v - lo) / (hi - lo)) * (H - mt - mb);
+  const linea = (pts: { stagione: number; forza: number }[]) =>
+    pts.map((p, i) => `${i ? "L" : "M"}${X(p.stagione).toFixed(1)},${Y(p.forza).toFixed(1)}`).join("");
+  const sel = storia.squadre.find((q) => q.id === selezionata);
+  const tick = [];
+  for (let v = lo; v <= hi + 1e-9; v += 0.25) tick.push(v);
+  const banda = sel
+    ? sel.forze.filter((f) => f.se !== null).map((f) => ({ s: f.stagione, a: f.forza + 1.96 * (f.se as number), b: f.forza - 1.96 * (f.se as number) }))
+    : [];
+  return (
+    <div className="rounded-2xl bg-slate-900/50 border border-slate-700 p-5 mb-6">
+      <div className="flex items-baseline justify-between flex-wrap gap-2 mb-2">
+        <h2 className="text-xl font-semibold text-white">
+          Storia della forza {sel ? <span className="text-cyan-300">— {sel.nome}</span> : <span className="text-slate-400 text-base">(clicca una squadra)</span>}
+        </h2>
+        <div className="flex items-center gap-2">
+          <select
+            value={selezionata ?? ""}
+            onChange={(e) => setSelezionata(e.target.value ? Number(e.target.value) : null)}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-white text-sm"
+          >
+            <option value="">— nessuna —</option>
+            {storia.squadre.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((q) => (
+              <option key={q.id} value={q.id}>{q.nome}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
+        {tick.map((v) => (
+          <g key={v}>
+            <line x1={ml} x2={W - mr} y1={Y(v)} y2={Y(v)} stroke={Math.abs(v) < 1e-9 ? "#64748b" : "#1e293b"} strokeWidth={1} />
+            <text x={ml - 8} y={Y(v) + 4} textAnchor="end" fontSize={11} fill="#94a3b8">{v.toFixed(2)}</text>
+          </g>
+        ))}
+        {xs.map((s) => (
+          <text key={s} x={X(s)} y={H - 12} textAnchor="middle" fontSize={11} fill="#94a3b8">S{s}</text>
+        ))}
+        {storia.squadre.filter((q) => q.id !== selezionata).map((q) => (
+          <path key={q.id} d={linea(q.forze)} fill="none" stroke="#94a3b8" strokeOpacity={sel ? 0.18 : 0.35} strokeWidth={1.2}
+            onClick={() => setSelezionata(q.id)} className="cursor-pointer" />
+        ))}
+        {sel && banda.length > 1 && (
+          <path
+            d={banda.map((p, i) => `${i ? "L" : "M"}${X(p.s)},${Y(p.a)}`).join("") +
+               banda.slice().reverse().map((p) => `L${X(p.s)},${Y(p.b)}`).join("") + "Z"}
+            fill="#22d3ee" fillOpacity={0.12} stroke="none"
+          />
+        )}
+        {sel && (
+          <g>
+            <path d={linea(sel.forze)} fill="none" stroke="#22d3ee" strokeWidth={3} />
+            {sel.forze.map((f) => (
+              <circle key={f.stagione} cx={X(f.stagione)} cy={Y(f.forza)} r={3.5} fill="#22d3ee" />
+            ))}
+          </g>
+        )}
+      </svg>
+      <div className="text-xs text-slate-500 mt-1">
+        Forza = attacco + difesa (somma zero fra le squadre in ogni stagione). Banda: ±1,96 errori standard della stima.
+        {storia.nascoste_da !== null && ` Stagioni dalla ${storia.nascoste_da} in poi nascoste (sotto test).`}
+      </div>
+    </div>
+  );
+}
+
+// ── Nuova stagione: deriva, anteprima, estrazione ─────────────────────────────
+
+function NuovaStagione({ stato, nuova, ultimaCreata, dopoScrittura }: {
+  stato: Stato; nuova: number | null; ultimaCreata: number | null; dopoScrittura: (s: number) => void;
+}) {
+  const [bersaglio, setBersaglio] = useState<number | null>(nuova);
+  const [k, setK] = useState(1);
+  const [kl, setKl] = useState(1);
+  const [ant, setAnt] = useState<Anteprima | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+  const [conferma, setConferma] = useState(false);
+  const [lavoro, setLavoro] = useState(false);
+  const [forzeCreata, setForzeCreata] = useState<Forze | null>(null);
+
+  const opzioni = [nuova, ultimaCreata].filter((s): s is number => s !== null);
+  const creata = bersaglio !== null && bersaglio === ultimaCreata;
+
+  useEffect(() => { setBersaglio(nuova); }, [nuova]);
+
+  // per una stagione già creata i cursori sono quelli salvati: «estrai di nuovo» li mantiene
+  useEffect(() => {
+    if (!creata || bersaglio === null) { setForzeCreata(null); return; }
+    chiama<Forze>(`/forze?stagione=${bersaglio}`).then((f) => {
+      setForzeCreata(f);
+      if (f.deriva?.cursore !== null && f.deriva?.cursore !== undefined) setK(f.deriva.cursore);
+      if (f.livello.cursore !== null && f.livello.cursore !== undefined) setKl(f.livello.cursore);
+    }).catch((e) => setErrore(e.message));
+  }, [bersaglio, creata]);
+
+  useEffect(() => {
+    if (bersaglio === null) return;
+    const t = setTimeout(() => {
+      chiama<Anteprima>(`/pannello/anteprima-deriva?stagione=${bersaglio}&cursore=${k}&cursore_livello=${kl}`)
+        .then((a) => { setAnt(a); setErrore(null); })
+        .catch((e) => { setAnt(null); setErrore(e.message); });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [bersaglio, k, kl]);
+
+  const esegui = async () => {
+    if (!ant || bersaglio === null) return;
+    setLavoro(true);
+    try {
+      const corpo = creata
+        ? { stagione: bersaglio, impronta: ant.impronta }
+        : { stagione: bersaglio, cursore: k, cursore_livello: kl, impronta: ant.impronta };
+      await chiama(creata ? "/forze/estrai" : "/forze/stagione", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo),
+      });
+      setConferma(false);
+      dopoScrittura(bersaglio);
+    } catch (e) {
+      setErrore((e as Error).message);
+      setConferma(false);
+    } finally {
+      setLavoro(false);
+    }
+  };
+
+  if (opzioni.length === 0) {
+    return (
+      <div className="rounded-2xl bg-slate-900/50 border border-slate-700 p-5 mb-6 text-slate-400 text-sm">
+        Nessuna stagione nuova disponibile{stato.sotto_test ? " (stagione sotto test in corso)" : ""}.
+      </div>
+    );
+  }
+
+  const cursore = (label: string, val: number, set: (v: number) => void, spiega: string) => (
+    <div>
+      <div className="flex items-baseline justify-between">
+        <label className="text-sm text-slate-200 font-medium">{label}</label>
+        <span className="font-mono text-cyan-300">{val.toFixed(1)}{val === 1 ? " (neutro)" : ""}</span>
+      </div>
+      <input type="range" min={0} max={stato.deriva.massimo} step={0.1} value={val}
+        disabled={creata} onChange={(e) => set(Number(e.target.value))} className="w-full accent-cyan-400" />
+      <div className="flex justify-between text-[11px] text-slate-500"><span>0 fermo</span><span>1 come la storia</span><span>3 molto mobile</span></div>
+      <div className="text-xs text-slate-400 mt-1">{spiega}</div>
+    </div>
+  );
+
+  return (
+    <div className="rounded-2xl bg-slate-900/50 border border-slate-700 p-5 mb-6">
+      <div className="flex items-baseline justify-between flex-wrap gap-3 mb-4">
+        <h2 className="text-xl font-semibold text-white">Nuova stagione</h2>
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-slate-400">Stagione:</span>
+          {opzioni.map((s) => (
+            <button key={s} onClick={() => setBersaglio(s)}
+              className={"px-3 py-1 rounded-lg border " + (bersaglio === s ? "border-cyan-400 text-cyan-200 bg-cyan-500/10" : "border-slate-600 text-slate-300")}>
+              S{s} {s === nuova ? "· da creare" : "· creata"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-6 mb-5">
+        {cursore("Deriva delle forze", k, setK,
+          `Quanto possono cambiare le squadre da una stagione all'altra. A ${k.toFixed(1)} la forza di una squadra si muove in media di ±${(k * stato.deriva.sigma_componente * Math.SQRT2).toFixed(3)} (1 = quanto si sono mosse nella storia).`)}
+        {cursore("Deriva del livello dei gol", kl, setKl,
+          "Quanto può cambiare il numero di gol a partita, con ritorno verso la media storica.")}
+      </div>
+      {creata && forzeCreata && (
+        <div className="text-xs text-slate-400 mb-4">
+          La S{bersaglio} è già creata (tentativo {forzeCreata.deriva?.estrazione?.tentativo}): «Estrai di nuovo» rifà i dadi
+          con gli stessi cursori. Cambiare i cursori di una stagione creata arriverà in una fase successiva.
+        </div>
+      )}
+
+      {errore && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-200 p-3 mb-4 text-sm">{errore}</div>}
+
+      {ant && (
+        <div className="grid md:grid-cols-3 gap-4 mb-5">
+          <Riquadro titolo="Gol a partita attesi"
+            valore={f2(ant.gol_attesi.questa_estrazione, 2)}
+            etichetta="con questa estrazione"
+            righe={[
+              `mediana sulle estrazioni possibili: ${f2(ant.gol_attesi.mediana, 2)} (95%: ${f2(ant.gol_attesi.intervallo_95[0], 2)}–${f2(ant.gol_attesi.intervallo_95[1], 2)})`,
+              `S${bersaglio! - 1} osservata: ${f2(ant.gol_attesi.stagione_prima_osservati, 2)} gol al 90'`,
+            ]} />
+          <Riquadro titolo="Divario fra le squadre"
+            valore={f2(ant.dispersione_forze.questa_estrazione)}
+            etichetta="con questa estrazione (dev. std. della forza)"
+            righe={[
+              `mediana sulle estrazioni possibili: ${f2(ant.dispersione_forze.mediana)} (95%: ${f2(ant.dispersione_forze.intervallo_95[0])}–${f2(ant.dispersione_forze.intervallo_95[1])})`,
+              `S${bersaglio! - 1} stimata: ${f2(ant.dispersione_forze.stagione_prima)}`,
+            ]} />
+          <div className="rounded-xl bg-slate-800/60 border border-slate-700 p-4">
+            <div className="text-xs uppercase tracking-wider text-slate-400 mb-2">Chi si muove di più</div>
+            {ant.squadre_che_si_muovono_di_piu.map((m) => (
+              <div key={m.id} className="flex justify-between text-sm">
+                <span className="text-white">{m.nome}</span>
+                <span className={"font-mono " + (m.variazione_forza > 0 ? "text-emerald-300" : "text-rose-300")}>{segno(m.variazione_forza)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {ant && (
+        <div className="text-xs text-slate-500 mb-4">
+          Anteprima del tentativo {ant.tentativo}: è esattamente l'estrazione che verrebbe salvata. Gol attesi sul
+          calendario della S{ant.calendario_usato}. {ant.nota}
+        </div>
+      )}
+
+      <button onClick={() => setConferma(true)} disabled={!ant || lavoro}
+        className="px-5 py-2.5 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-100 font-medium hover:bg-cyan-500/30 disabled:opacity-50">
+        {creata ? `Estrai di nuovo la S${bersaglio}…` : `Estrai la S${bersaglio}…`}
+      </button>
+
+      {conferma && ant && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-20">
+          <div className="rounded-2xl bg-slate-900 border border-slate-600 p-6 max-w-lg w-full mx-4">
+            <h3 className="text-lg font-semibold text-white mb-2">
+              {creata ? `Estrai di nuovo la stagione ${bersaglio}` : `Crea la stagione ${bersaglio}`}
+            </h3>
+            <ul className="text-sm text-slate-300 list-disc pl-5 space-y-1 mb-4">
+              <li>Si salva il tentativo {ant.tentativo} con deriva {ant.cursore.toFixed(1)} sulle forze e {ant.cursore_livello.toFixed(1)} sul livello.</li>
+              <li>Gol a partita attesi {f2(ant.gol_attesi.questa_estrazione, 2)}, divario {f2(ant.dispersione_forze.questa_estrazione)}.</li>
+              {creata && <li>L'estrazione di prima resta nel registro; le stagioni successive partono dalle forze nuove.</li>}
+              {ant.manuali_invariate > 0 && <li>{ant.manuali_invariate} squadre con valori a mano restano come sono.</li>}
+              <li>Nessuna partita viene toccata. Se nel frattempo qualcosa è cambiato, la scrittura viene rifiutata.</li>
+            </ul>
+            <div className="flex justify-end gap-3">
+              <button onClick={() => setConferma(false)} className="px-4 py-2 rounded-lg border border-slate-600 text-slate-300">Annulla</button>
+              <button onClick={esegui} disabled={lavoro}
+                className="px-4 py-2 rounded-lg bg-cyan-500/30 border border-cyan-400 text-cyan-50 font-medium disabled:opacity-50">
+                {lavoro ? "Scrittura…" : "Conferma"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Riquadro({ titolo, valore, etichetta, righe }: {
+  titolo: string; valore: string; etichetta: string; righe: string[];
+}) {
+  return (
+    <div className="rounded-xl bg-slate-800/60 border border-slate-700 p-4">
+      <div className="text-xs uppercase tracking-wider text-slate-400 mb-1">{titolo}</div>
+      <div className="flex items-baseline gap-2">
+        <span className="text-3xl font-mono text-cyan-200">{valore}</span>
+        <span className="text-xs text-slate-400">{etichetta}</span>
+      </div>
+      {righe.map((r) => (
+        <div key={r} className="text-xs text-slate-400 mt-1">{r}</div>
+      ))}
+    </div>
+  );
+}
