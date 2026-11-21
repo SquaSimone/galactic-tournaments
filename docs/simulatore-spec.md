@@ -502,7 +502,10 @@ il test di Pullsar (z S1–4 −2,08).
   campione, statistiche correlate fra divisioni ed ere), quindi non si può
   dire nemmeno "sotto il massimo atteso"; la distribuzione nulla vera è un
   compito del passo 6 (10.9).
-- Esposto come cursore "sorprese in Champions" (10.13), neutro τ = 0.
+- Previsto come cursore "sorprese in Champions" (10.13), con la convenzione
+  degli altri cursori della distribuzione: da 0 a 1, 1 = rotazione come
+  stimata (neutro), 0 = spenta. **Non ancora implementato** (21/11/2026): oggi
+  le forze usano sempre il tetto stimato.
 
 ### 10.11 Regole di metodo
 
@@ -584,8 +587,11 @@ preferenza per lo scarto di 2 (2-0, 3-1 invece di 1-0, 3-2), le sorprese nella
 prima fase dei gironi di Champions, le parità cercate nelle eliminazioni per
 arrivare ai supplementari (involontaria, e giudicata eccessiva da Simone una
 volta misurata: la terza abitudine che giudica troppo forte). Schema comune: **si stimano** (altrimenti
-sporcano le forze), **si congelano**, e si espongono come cursori con un
-valore neutro che le spegne. L'autore sceglie se il simulatore le riproduce.
+sporcano le forze), **si congelano**, e si espongono come cursori da 0 a 1:
+1 = l'abitudine come stimata (il valore neutro, quello che riproduce lo
+storico), 0 = spenta. L'autore sceglie se il simulatore le riproduce. Sono
+implementati i cursori dei conteggi, dello scarto e delle eliminazioni (η);
+quello delle sorprese in Champions (rotazione) non ancora.
 
 - Spegnere un cursore non riporta al modello precedente: le forze sono stimate
   con il termine. Esempio: "sorprese in Champions" a 0 dà le forze nuove senza

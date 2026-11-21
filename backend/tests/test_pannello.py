@@ -62,6 +62,7 @@ def test_ogni_endpoint_del_pannello_lascia_partite_identiche(mondo):
         (("/api/pannello/stato", "GET"), None),
         (("/api/pannello/storia", "GET"), None),
         (("/api/pannello/anteprima-deriva", "GET"), 14),
+        (("/api/pannello/frequenze", "GET"), 12),
     ]
     assert set(rotte) == {k for k, _ in casi}, "rotta del pannello senza caso nel test del confine"
     prima = _partite(mondo)

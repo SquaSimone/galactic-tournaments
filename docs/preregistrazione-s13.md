@@ -319,3 +319,10 @@ condizionata (descrittiva): Σz² 11,4, p 0,19; 2-1 112 contro 87 attesi (z 2,8)
 - **Le forze hanno reso un po' meno del previsto** (log-score contro la sola
   media di lega +0,18 contro +0,23 atteso, dentro l'intervallo): da riguardare
   alla prossima stagione nuova, non ora.
+
+**Nota successiva (22/11/2026):** le due tabelle dei punteggi usano la stessa
+base per attesi e osservati (585 partite col 90' noto), ma l'esclusione delle 6
+partite ai rigori senza il 90' scritto è selezionata sull'esito (sono pareggi
+al 90'). Includendole, il Σz² del test principale passerebbe da 12,10 a circa
+11,75: il superamento regge a maggior ragione. Dettagli in
+`docs/preregistrazione/s13-valutazione-nota.md`. Il report non è stato rifatto.

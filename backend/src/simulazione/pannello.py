@@ -63,6 +63,7 @@ class ManualeRequest(BaseModel):
 
 class ImpostazioniRequest(BaseModel):
     cursori: dict
+    impronta: Optional[str] = None     # delle impostazioni lette: si salva solo se non sono cambiate
 
 
 def _errore(messaggio: str, **extra):
@@ -278,11 +279,15 @@ def imposta_forza_manuale(req: ManualeRequest):
     return {"avviso": _avviso_simulate(req.stagione), **leggi_forze_stagione(req.stagione)}
 
 
+def _impronta_impostazioni(salvate) -> str:
+    return hashlib.sha256(json.dumps(salvate, sort_keys=True).encode()).hexdigest()
+
+
 @router.get("/api/impostazioni/simulatore")
 def leggi_impostazioni():
     salvate = db.leggi_impostazioni()
     return {"cursori": {**servizio.CURSORI_PREDEFINITI, **(salvate or {})}, "salvate": salvate is not None,
-            "neutri": servizio.CURSORI_PREDEFINITI}
+            "neutri": servizio.CURSORI_PREDEFINITI, "impronta": _impronta_impostazioni(salvate)}
 
 
 @router.put("/api/impostazioni/simulatore")
@@ -294,6 +299,8 @@ def scrivi_impostazioni(req: ImpostazioniRequest):
     if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in c.values()):
         _errore("i cursori della distribuzione stanno in [0, 1]")
     with db.transazione():
+        if req.impronta is not None and req.impronta != _impronta_impostazioni(db.leggi_impostazioni()):
+            _errore("le impostazioni sono cambiate dopo che le hai lette: ricarica e conferma di nuovo")
         db.scrivi_impostazioni(c)
     return leggi_impostazioni()
 
@@ -457,3 +464,20 @@ def anteprima_deriva(stagione: int, cursore: float = servizio.CURSORE_DERIVA_NEU
     _visibile(stagione)
     ris = _risolutore()
     return _anteprima(ris, stagione, _controlla_cursore(cursore), _controlla_cursore(cursore_livello))
+
+
+# ── Pannello, fase 2: frequenze dei punteggi ai cursori ──────────────────────
+
+@router.get("/api/pannello/frequenze")
+def tabella_frequenze(stagione: int, conteggi: float = 1.0, scarto: float = 1.0, eliminazioni: float = 1.0):
+    """Frequenze attese (analitiche) per stagione: modello base, con i cursori,
+    differenza, banda del caso, osservate. Nessuna scrittura."""
+    from src.simulazione import frequenze as F
+    _visibile(stagione)
+    c = {"conteggi": conteggi, "scarto": scarto, "eliminazioni": eliminazioni}
+    if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in c.values()):
+        _errore("i cursori della distribuzione stanno in [0, 1]")
+    try:
+        return F.frequenze(stagione, c, _risolutore())
+    except ValueError as e:
+        _errore(str(e))

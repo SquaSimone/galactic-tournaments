@@ -172,6 +172,8 @@ export default function Pannello() {
           dopoScrittura={(s) => { setVersione((v) => v + 1); setStagione(s); }}
         />
       )}
+
+      {stato && stagione !== null && <Punteggi stagione={stagione} stato={stato} />}
     </div>
   );
 }
@@ -571,4 +573,214 @@ function Riquadro({ titolo, valore, etichetta, righe }: {
       ))}
     </div>
   );
+}
+
+// ── Punteggi: cursori della distribuzione e frequenze per stagione ────────────
+
+type RigaFreq = {
+  riga: string; base: number; cursori: number; differenza: number; banda: [number, number];
+  osservata: number; fuori_banda: boolean; evidenzia: boolean;
+};
+type Frequenze = {
+  stagione: number; stagione_calendario: number; calendario: string; forze: string; osservata: string;
+  partite: number; partite_90_non_scritto: number; eliminazioni: number; righe: RigaFreq[];
+  controllo_gol: { variazione: number; ok: boolean; spiegazione: string }; nota_banda: string;
+};
+type Impostazioni = { cursori: Cursori; salvate: boolean; impronta: string };
+type Cursori = { conteggi: number; scarto: number; eliminazioni: number };
+
+const CURSORI_INFO: { chiave: keyof Cursori; nome: string; spiega: string }[] = [
+  { chiave: "conteggi", nome: "Forma dei gol di ogni squadra",
+    spiega: "Quanto i gol di una squadra seguono il tuo stile invece di una Poisson: 0-0, goleade, partite da 6 gol e più." },
+  { chiave: "scarto", nome: "Preferenza per certi scarti",
+    spiega: "La tua preferenza per alcuni margini (le vittorie di due gol, gli 1-0): sposta 2-0, 3-1, 2-1 e pareggi." },
+  { chiave: "eliminazioni", nome: "Parità cercate nelle eliminazioni",
+    spiega: "Le partite a eliminazione portate in parità per arrivare ai supplementari: muove supplementari e rigori." },
+];
+
+function Punteggi({ stagione, stato }: { stagione: number; stato: Stato }) {
+  const parametri = new URLSearchParams(window.location.search);
+  const iniziali = (k: keyof Cursori) => (parametri.get(k) !== null ? Number(parametri.get(k)) : null);
+  const [imp, setImp] = useState<Impostazioni | null>(null);
+  const [c, setC] = useState<Cursori | null>(null);
+  const [freq, setFreq] = useState<Frequenze | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+  const [conferma, setConferma] = useState(false);
+  const [lavoro, setLavoro] = useState(false);
+  const [versione, setVersione] = useState(0);
+
+  useEffect(() => {
+    chiama<Impostazioni>("/impostazioni/simulatore").then((i) => {
+      setImp(i);
+      setC((cur) => cur ?? {
+        conteggi: iniziali("conteggi") ?? i.cursori.conteggi,
+        scarto: iniziali("scarto") ?? i.cursori.scarto,
+        eliminazioni: iniziali("eliminazioni") ?? i.cursori.eliminazioni,
+      });
+    }).catch((e) => setErrore(e.message));
+  }, [versione]);
+
+  useEffect(() => {
+    if (!c) return;
+    const t = setTimeout(() => {
+      chiama<Frequenze>(`/pannello/frequenze?stagione=${stagione}&conteggi=${c.conteggi}&scarto=${c.scarto}&eliminazioni=${c.eliminazioni}`)
+        .then((f) => { setFreq(f); setErrore(null); })
+        .catch((e) => { setFreq(null); setErrore(e.message); });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [stagione, c]);
+
+  const salva = async () => {
+    if (!c || !imp) return;
+    setLavoro(true);
+    try {
+      await chiama("/impostazioni/simulatore", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cursori: c, impronta: imp.impronta }),
+      });
+      setConferma(false);
+      setVersione((v) => v + 1);
+    } catch (e) {
+      setErrore((e as Error).message);
+      setConferma(false);
+    } finally {
+      setLavoro(false);
+    }
+  };
+
+  if (!c || !imp) return null;
+  const neutro = c.conteggi === 1 && c.scarto === 1 && c.eliminazioni === 1;
+  const uguali = imp && c.conteggi === imp.cursori.conteggi && c.scarto === imp.cursori.scarto &&
+    c.eliminazioni === imp.cursori.eliminazioni;
+  const fmt = (r: RigaFreq, v: number) => (r.riga === "gol a partita" ? v.toFixed(3) : v.toFixed(1));
+
+  return (
+    <div className="rounded-2xl bg-slate-900/50 border border-slate-700 p-5 mb-6">
+      <div className="flex items-baseline justify-between flex-wrap gap-3 mb-1">
+        <h2 className="text-xl font-semibold text-white">Punteggi</h2>
+        <div className="text-xs text-slate-400">
+          Salvati: conteggi {imp.cursori.conteggi.toFixed(2)} · scarto {imp.cursori.scarto.toFixed(2)} · eliminazioni {imp.cursori.eliminazioni.toFixed(2)}
+          {!imp.salvate && " (neutri, mai cambiati)"}
+        </div>
+      </div>
+      <p className="text-xs text-slate-400 mb-4">
+        Cursori da 0 a 1: 1 è il tuo stile come stimato, 0 lo spegne. Nessuno dei tre cambia quanti gol si segnano:
+        la riga dei gol a partita deve restare ferma.
+      </p>
+
+      <div className="grid md:grid-cols-3 gap-5 mb-4">
+        {CURSORI_INFO.map((info) => (
+          <div key={info.chiave}>
+            <div className="flex items-baseline justify-between">
+              <label className="text-sm text-slate-200 font-medium">{info.nome}</label>
+              <span className="font-mono text-cyan-300">{c[info.chiave].toFixed(2)}{c[info.chiave] === 1 ? " (neutro)" : ""}</span>
+            </div>
+            <input type="range" min={0} max={1} step={0.05} value={c[info.chiave]}
+              onChange={(e) => setC({ ...c, [info.chiave]: Number(e.target.value) })} className="w-full accent-cyan-400" />
+            <div className="flex justify-between text-[11px] text-slate-500"><span>0 spento</span><span>1 come stimato</span></div>
+            <div className="text-xs text-slate-400 mt-1">{info.spiega}</div>
+          </div>
+        ))}
+      </div>
+
+      {errore && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-200 p-3 mb-4 text-sm">{errore}</div>}
+
+      {freq && (
+        <>
+          <div className="text-xs text-slate-400 mb-2">
+            Calendario {freq.calendario} ({freq.partite} partite, {freq.eliminazioni} a eliminazione) · forze {freq.forze} ·
+            colonna osservata: {freq.osservata}
+            {freq.stagione_calendario !== freq.stagione && `, l'ultima completa e visibile`}
+            {stato.sotto_test && ` · S${stato.sotto_test.stagione} sotto test: nessuna sua previsione`}
+          </div>
+          {!freq.controllo_gol.ok && (
+            <div className="rounded-xl border border-rose-500/60 bg-rose-500/15 text-rose-100 p-3 mb-3 text-sm">
+              ⚠ La riga dei gol a partita si è mossa di {freq.controllo_gol.variazione.toFixed(4)}: non dovrebbe. {freq.controllo_gol.spiegazione}
+            </div>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-slate-400 text-xs uppercase tracking-wider border-b border-slate-700">
+                <tr>
+                  <th className="py-2 px-3 text-left">Per stagione</th>
+                  <th className="py-2 px-3 text-right">Modello base</th>
+                  <th className="py-2 px-3 text-right">Con i cursori</th>
+                  <th className="py-2 px-3 text-right">Differenza</th>
+                  <th className="py-2 px-3 text-right">± dal caso</th>
+                  <th className="py-2 px-3 text-right">{freq.osservata} osservata</th>
+                </tr>
+              </thead>
+              <tbody>
+                {freq.righe.map((r) => (
+                  <tr key={r.riga} className={"border-b border-slate-800 " + (r.evidenzia ? "bg-cyan-500/10" : "")}>
+                    <td className={"py-1.5 px-3 " + (r.evidenzia ? "text-cyan-200 font-semibold" : "text-white")}>{r.riga}</td>
+                    <td className="py-1.5 px-3 text-right font-mono text-slate-300">{fmt(r, r.base)}</td>
+                    <td className="py-1.5 px-3 text-right font-mono text-cyan-200">{fmt(r, r.cursori)}</td>
+                    <td className={"py-1.5 px-3 text-right font-mono " + (r.evidenzia ? (r.differenza > 0 ? "text-emerald-300" : "text-rose-300") : "text-slate-500")}>
+                      {conSegno(r.differenza, r.riga === "gol a partita" ? 3 : 1)}
+                    </td>
+                    <td className="py-1.5 px-3 text-right font-mono text-slate-500">{fmt(r, r.banda[0])}–{fmt(r, r.banda[1])}</td>
+                    <td className={"py-1.5 px-3 text-right font-mono " + (r.fuori_banda ? "text-amber-300 font-semibold" : "text-slate-300")}>
+                      {fmt(r, r.osservata)}{r.fuori_banda ? " ●" : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="text-xs text-slate-500 mt-2 space-y-1">
+            <div>Righe evidenziate: con questi cursori cambiano di più di 1 partita a stagione rispetto al modello base.</div>
+            <div>± dal caso: {freq.nota_banda} ● = osservata fuori dalla banda.</div>
+            <div>
+              Tutto calcolato analiticamente (nessuna simulazione). Punteggi al 90' senza distinguere casa e trasferta;
+              «oltre 5 gol» = 6 o più, «oltre 7 gol» = 8 o più.
+              {freq.partite_90_non_scritto > 0 && ` ${freq.partite_90_non_scritto} partite ai rigori senza il 90' scritto contano con la probabilità dei punteggi compatibili.`}
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="flex gap-3 mt-4">
+        <button onClick={() => setC({ conteggi: 1, scarto: 1, eliminazioni: 1 })} disabled={neutro}
+          className="px-4 py-2 rounded-lg border border-slate-600 text-slate-200 hover:bg-white/5 disabled:opacity-40">
+          Ripristina neutro
+        </button>
+        <button onClick={() => setConferma(true)} disabled={!!uguali || lavoro}
+          className="px-5 py-2 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-100 font-medium hover:bg-cyan-500/30 disabled:opacity-40">
+          Salva questi cursori…
+        </button>
+      </div>
+
+      {conferma && freq && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-20">
+          <div className="rounded-2xl bg-slate-900 border border-slate-600 p-6 max-w-lg w-full mx-4">
+            <h3 className="text-lg font-semibold text-white mb-2">Salva i cursori dei punteggi</h3>
+            <ul className="text-sm text-slate-300 list-disc pl-5 space-y-1 mb-4">
+              {CURSORI_INFO.map((i) => (
+                <li key={i.chiave}>{i.nome}: {imp.cursori[i.chiave].toFixed(2)} → {c[i.chiave].toFixed(2)}</li>
+              ))}
+              <li>
+                Le simulazioni da qui in poi useranno questi valori. Cambia di più:{" "}
+                {freq.righe.filter((r) => r.evidenzia).map((r) => `${r.riga} ${r.differenza > 0 ? "+" : ""}${r.differenza.toFixed(1)}`).join(", ") || "niente oltre 1 partita"}.
+              </li>
+              <li>Nessuna partita viene toccata. Se nel frattempo le impostazioni sono cambiate, la scrittura viene rifiutata.</li>
+            </ul>
+            <div className="flex justify-end gap-3">
+              <button onClick={() => setConferma(false)} className="px-4 py-2 rounded-lg border border-slate-600 text-slate-300">Annulla</button>
+              <button onClick={salva} disabled={lavoro}
+                className="px-4 py-2 rounded-lg bg-cyan-500/30 border border-cyan-400 text-cyan-50 font-medium disabled:opacity-50">
+                {lavoro ? "Scrittura…" : "Conferma"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Differenza con segno, senza «−0.000» per i residui numerici.
+function conSegno(v: number, cifre: number): string {
+  const t = Math.abs(v) < 0.5 * 10 ** -cifre ? 0 : v;
+  return (t > 0 ? "+" : t < 0 ? "" : "±") + t.toFixed(cifre);
 }
