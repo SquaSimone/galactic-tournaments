@@ -10,13 +10,15 @@ const COMP_IMG: Partial<Record<CompKey, string>> = {
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
+  "galactic silver cup": "/galactic-silver-cup.png",
 };
 
-type CompKey =F
+type CompKey =
   | "galactic league"
   | "galactic cup"
   | "Kings League"
   | "galactic champions cup"
+  | "galactic silver cup"
   | "intergalactic supercup"
   | "cup";
 
@@ -35,6 +37,7 @@ const COMPETIZIONI: Array<{
   { key: "galactic cup",           slug: "galactic-cup",   label: "Galactic Cup",           icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300",   cardBg: "bg-amber-950/30",   border: "border-amber-700/40"   },
   { key: "Kings League",           slug: "kings-league",   label: "Galactic Kings League",  icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300",  cardBg: "bg-purple-950/30",  border: "border-purple-700/40"  },
   { key: "galactic champions cup", slug: "champions-cup",  label: "Galactic Champions Cup", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300", cardBg: "bg-emerald-950/30", border: "border-emerald-700/40" },
+  { key: "galactic silver cup",    slug: "silver-cup",     label: "Galactic Silver Cup",    icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200",    cardBg: "bg-zinc-800/30",    border: "border-zinc-500/40"    },
   { key: "intergalactic supercup", slug: "supercup",       label: "Intergalactic SuperCup", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300",    cardBg: "bg-pink-950/30",    border: "border-pink-700/40"    },
 ];
 

@@ -301,6 +301,8 @@ oppure aiutarti a definire il modello dati (tabelle, relazioni, chiavi)
 #Le fasi si leggono da sinistra a destra nel foglio Excel
 
 #Iniziamo con il codice per leggere il file. Vorrei concentrarmi adesso sulla Galactic League, poi passeremo alle altre competizioni e al ranking.
+import re
+
 import pandas as pd
 
 # ════════════════════════════════════════════════════════════════════
@@ -364,6 +366,13 @@ GIORNATE_ORDER = [
     'Fase 3 - Quarti di Finale',
     'Fase 3 - Semifinale',
     'Fase 3 - Finale',
+    # Galactic Silver Cup (dalla stagione 15)
+    'Galactic Silver Cup - Girone A', 'Galactic Silver Cup - Girone B',
+    'Galactic Silver Cup - Girone C',
+    'Galactic Silver Cup - Ottavi di Finale',
+    'Galactic Silver Cup - Quarti di Finale',
+    'Galactic Silver Cup - Semifinale',
+    'Galactic Silver Cup - Finale',
     # SuperCup
     'Semifinale SuperCup', 'Finale SuperCup',
     # Cup of 8 / Cup of 10
@@ -3172,23 +3181,27 @@ def costruisci_classifica_galactic_champions_cup(df_partite, fase=1):
     if fase not in (1, 2):
         raise ValueError(f"fase deve essere 1 o 2, ricevuto {fase}")
 
-    prefix  = f'Fase {fase} - Girone '
-    pattern = rf'^Fase {fase} - (Girone [A-F])$'
-
     cc = df_partite[df_partite['Competizione'] == 'galactic champions cup']
+    return _classifiche_gironi(cc, rf'^Fase {fase} - (Girone [A-F])$')
+
+
+def _classifiche_gironi(df_comp, pattern):
+    """Classifiche dei gironi di una competizione: una per giornata che
+    corrisponde a `pattern` (il gruppo 1 è il nome del girone, es. 'Girone A').
+    Tie-breaking interno ricorsivo (_ordina_girone_con_tiebreak).
+    Colonne: Girone, Posizione, SQUADRA, W, D, L, PT, GF, GS, DIFF."""
+    import re
+
     girone_giornate = sorted(
-        g for g in cc['giornata'].unique()
-        if str(g).startswith(prefix)
+        g for g in df_comp['giornata'].unique()
+        if re.match(pattern, str(g))
     )
 
     rows = []
     for giornata in girone_giornate:
-        m = re.match(pattern, str(giornata))
-        if not m:
-            continue
-        girone = m.group(1)
+        girone = re.match(pattern, str(giornata)).group(1)
 
-        girone_matches = cc[cc['giornata'] == giornata]
+        girone_matches = df_comp[df_comp['giornata'] == giornata]
 
         stats = {}
         for _, row in girone_matches.iterrows():
@@ -3265,7 +3278,15 @@ def costruisci_classifica_migliori_terze_champions_cup(df_partite, tiebreak_rank
         ])
 
     terze = df_class_fase2[df_class_fase2['Posizione'] == 3].drop(columns=['Posizione']).copy()
+    return ordina_fra_gironi(terze, tiebreak_rank)
 
+
+def ordina_fra_gironi(righe, tiebreak_rank=None):
+    """Ordina squadre di gironi diversi (non si sono affrontate): PT, DIFF,
+    GF, GS (asc), ranking cumulato della stagione precedente, SQUADRA.
+    `righe`: DataFrame con Girone, SQUADRA, W, D, L, PT, GF, GS, DIFF.
+    Restituisce lo stesso DataFrame ordinato con la colonna Posizione (1..n)."""
+    terze = righe.copy()
     tiebreak_rank = tiebreak_rank or {}
     terze['_cum'] = terze['SQUADRA'].map(lambda s: float(tiebreak_rank.get(s, 0.0)))
 
@@ -3278,6 +3299,84 @@ def costruisci_classifica_migliori_terze_champions_cup(df_partite, tiebreak_rank
 
     return terze_sorted[['Posizione', 'Girone', 'SQUADRA',
                          'W', 'D', 'L', 'PT', 'GF', 'GS', 'DIFF']]
+
+
+# ── Galactic Silver Cup (dalla stagione 15) ─────────────────────────────────
+# Nel DB e nel codice sempre il nome completo.
+SILVER = 'galactic silver cup'
+SILVER_PREFISSO = 'Galactic Silver Cup - '
+SILVER_GIRONI = [f'{SILVER_PREFISSO}Girone {x}' for x in 'ABC']
+SILVER_OTTAVI = f'{SILVER_PREFISSO}Ottavi di Finale'
+SILVER_QUARTI = f'{SILVER_PREFISSO}Quarti di Finale'
+SILVER_SEMIFINALE = f'{SILVER_PREFISSO}Semifinale'
+SILVER_FINALE = f'{SILVER_PREFISSO}Finale'
+
+
+def costruisci_classifica_galactic_silver_cup(df_partite):
+    """Classifiche dei 3 gironi della Galactic Silver Cup (gare secche in campo
+    neutro), con gli stessi criteri dei gironi della Champions Cup.
+    Colonne: Girone, Posizione, SQUADRA, W, D, L, PT, GF, GS, DIFF."""
+    sc = df_partite[df_partite['Competizione'] == SILVER]
+    return _classifiche_gironi(sc, rf'^{SILVER_PREFISSO}(Girone [A-C])$')
+
+
+def costruisci_classifica_terze_galactic_silver_cup(df_partite, tiebreak_rank=None):
+    """Le 3 terze dei gironi della Silver Cup ordinate fra loro (passano le
+    prime 2): punti, differenza reti, gol fatti, poi ranking, come per le
+    migliori terze della Champions Cup."""
+    cl = costruisci_classifica_galactic_silver_cup(df_partite)
+    if len(cl) == 0:
+        return pd.DataFrame(columns=['Posizione', 'Girone', 'SQUADRA', 'W', 'D', 'L',
+                                     'PT', 'GF', 'GS', 'DIFF'])
+    return ordina_fra_gironi(cl[cl['Posizione'] == 3].drop(columns=['Posizione']), tiebreak_rank)
+
+
+def costruisci_ranking_galactic_silver_cup(df_partite, df_classifica_league):
+    """
+    Punteggio ranking della Galactic Silver Cup (a fasce, non cumulativo,
+    nessun punto per le partite):
+      - Vince il torneo:                 +1.5
+      - Perde la finale:                 +1.0
+      - Perde in semifinale:             +0.5
+    Le altre squadre (e tutte, nelle stagioni senza Silver Cup): 0 punti.
+    Il massimo teorico del ranking non cambia: il miglior percorso passa
+    dalla fase finale della Champions Cup, e i due percorsi si escludono.
+
+    Restituisce DataFrame con colonne: SQUADRA, 'galactic silver cup'.
+    """
+    teams = list(df_classifica_league['SQUADRA'])
+    rk = {t: 0.0 for t in teams}
+    sc = df_partite[df_partite['Competizione'] == SILVER]
+
+    def esito(row):
+        """(vincitrice, sconfitta) di una gara secca; (None, None) se non decisa."""
+        ris = str(row['risultato']).strip()
+        m = re.match(r'^(\d+)-(\d+)', ris)
+        if not m:
+            return None, None
+        a, b = int(m.group(1)), int(m.group(2))
+        mp = re.search(r'\((\d+)-(\d+)\)', ris)
+        if mp:
+            a, b = int(mp.group(1)), int(mp.group(2))
+        if a == b:
+            return None, None
+        c, t = row['squadra_casa'], row['squadra_trasferta']
+        return (c, t) if a > b else (t, c)
+
+    for _, row in sc[sc['giornata'] == SILVER_SEMIFINALE].iterrows():
+        _, perdente = esito(row)
+        if perdente in rk:
+            rk[perdente] += 0.5
+    for _, row in sc[sc['giornata'] == SILVER_FINALE].iterrows():
+        vincitrice, perdente = esito(row)
+        if vincitrice in rk:
+            rk[vincitrice] += 1.5
+        if perdente in rk:
+            rk[perdente] += 1.0
+
+    return pd.DataFrame(
+        [{'SQUADRA': t, SILVER: rk[t]} for t in teams]
+    ).sort_values('SQUADRA', ignore_index=True)
 
 
 def costruisci_ranking_kings_league(df_partite, df_classifica_league):
@@ -3698,7 +3797,8 @@ def aggiungi_posizione_e_percentuale(df_ranking, df_ranking_max):
           4. galactic cup desc
           5. kings league desc
           6. intergalactic supercup desc (5° tie-breaker implicito)
-          7. SQUADRA asc (stabilità finale)
+          7. galactic silver cup desc (dalla stagione 15; prima vale 0 per tutte)
+          8. SQUADRA asc (stabilità finale)
       - 'PERCENTUALE': TOTALE / TOTALE_max × 100, arrotondato a 1 decimale.
 
     Output ordinato per POSIZIONE asc. df_ranking deve avere già la
@@ -3713,9 +3813,10 @@ def aggiungi_posizione_e_percentuale(df_ranking, df_ranking_max):
         'galactic cup',
         'kings league',
         'intergalactic supercup',
-        'SQUADRA',
+        SILVER,
     ]
-    ascending = [False, False, False, False, False, False, True]
+    sort_cols = [c for c in sort_cols if c in df.columns] + ['SQUADRA']
+    ascending = [False] * (len(sort_cols) - 1) + [True]
 
     df_sorted = df.sort_values(by=sort_cols, ascending=ascending, ignore_index=True)
     df_sorted.insert(0, 'POSIZIONE', range(1, len(df_sorted) + 1))

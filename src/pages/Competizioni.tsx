@@ -24,6 +24,7 @@ type RankingRow = {
   "kings league": number;
   "galactic champions cup": number;
   "intergalactic supercup": number;
+  "galactic silver cup"?: number;   // dalla stagione 15
   TOTALE: number;
   PERCENTUALE: number;
 };
@@ -50,12 +51,16 @@ type SquadraStats = {
   PTS: number;
 };
 
+/** Prima stagione della Galactic Silver Cup (come PRIMA_STAGIONE_SILVER nel backend). */
+const PRIMA_STAGIONE_SILVER = 15;
+
 /** Ordine in cui mostrare le partite per il drill-down di una squadra. */
 const COMP_ORDER: string[] = [
   "galactic league",
   "galactic cup",
   "Kings League",
   "galactic champions cup",
+  "galactic silver cup",
   "intergalactic supercup",
   "cup of 8",
   "cup of 10",
@@ -66,6 +71,7 @@ const COMP_LABEL: Record<string, string> = {
   "galactic cup": "Galactic Cup",
   "Kings League": "Galactic Kings League",
   "galactic champions cup": "Galactic Champions Cup",
+  "galactic silver cup": "Galactic Silver Cup",
   "intergalactic supercup": "Intergalactic SuperCup",
   "cup of 8": "Cup of 8",
   "cup of 10": "Cup of 10",
@@ -76,6 +82,7 @@ const COMP_ACCENT: Record<string, keyof typeof ACCENT> = {
   "galactic cup": "amber",
   "Kings League": "purple",
   "galactic champions cup": "emerald",
+  "galactic silver cup": "silver",
   "intergalactic supercup": "pink",
   "cup of 8": "indigo",
   "cup of 10": "indigo",
@@ -158,6 +165,15 @@ const ACCENT: Record<
     badgeBg: "bg-pink-500/15 border border-pink-500/30",
     hoverGlow: "hover:shadow-[0_0_30px_rgba(236,72,153,0.25)] hover:border-pink-500/50",
   },
+  silver: {
+    cardBg: "bg-zinc-800/40",
+    border: "border-zinc-500/30",
+    iconBg: "bg-zinc-300/15",
+    iconColor: "text-zinc-200",
+    badge: "text-zinc-200",
+    badgeBg: "bg-zinc-300/10 border border-zinc-400/30",
+    hoverGlow: "hover:shadow-[0_0_30px_rgba(212,212,216,0.2)] hover:border-zinc-300/50",
+  },
   indigo: {
     cardBg: "bg-indigo-950/40",
     border: "border-indigo-700/30",
@@ -177,6 +193,7 @@ const COMP_IMG: Record<string, string> = {
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
+  "galactic silver cup": "/galactic-silver-cup.png",
 };
 
 /** Le 6 card. Per "Cup of 8/10" il key e i testi si adattano a runtime. */
@@ -224,6 +241,15 @@ const CARDS_BASE: Array<{
     accent: "emerald",
     icon: "⭐",
     img: COMP_IMG["galactic champions cup"],
+  },
+  {
+    key: "galactic silver cup",
+    label: "Galactic Silver Cup",
+    sigla: "SIL",
+    descrizione: "Le eliminate della Champions Cup: gironi e fase finale (dalla stagione 15)",
+    accent: "silver",
+    icon: "🌙",
+    img: COMP_IMG["galactic silver cup"],
   },
   {
     key: "intergalactic supercup",
@@ -388,8 +414,13 @@ export default function Competizioni() {
     return "cup of 10";
   }, [conteggi]);
 
+  // Galactic Silver Cup: card e colonna del ranking dalla stagione 15 (o se la
+  // stagione ne ha le partite)
+  const conSilver =
+    (stagione !== null && stagione >= PRIMA_STAGIONE_SILVER) || Boolean(conteggi["galactic silver cup"]);
+
   const cards = useMemo(() => {
-    return CARDS_BASE.map((c) => {
+    return CARDS_BASE.filter((c) => c.key !== "galactic silver cup" || conSilver).map((c) => {
       if (c.key === "_cup") {
         const isCup8 = cupKey === "cup of 8";
         return {
@@ -404,7 +435,7 @@ export default function Competizioni() {
       }
       return c;
     });
-  }, [cupKey]);
+  }, [cupKey, conSilver]);
 
   // Drill-down view — singola competizione
   if (selectedKey !== null) {
@@ -675,6 +706,9 @@ export default function Competizioni() {
                       <th className="text-right py-3 px-3 hidden md:table-cell">KL</th>
                       <th className="text-right py-3 px-3 hidden md:table-cell">CC</th>
                       <th className="text-right py-3 px-3 hidden md:table-cell">SC</th>
+                      {conSilver && (
+                        <th className="text-right py-3 px-3 hidden md:table-cell">SIL</th>
+                      )}
                       <th className="text-right py-3 px-4 font-bold">Totale</th>
                       <th className="text-right py-3 px-4 w-32">%</th>
                     </tr>
@@ -727,6 +761,11 @@ export default function Competizioni() {
                           <td className="text-right py-2 px-3 text-slate-400 hidden md:table-cell font-mono text-xs">
                             {r["intergalactic supercup"]}
                           </td>
+                          {conSilver && (
+                            <td className="text-right py-2 px-3 text-slate-400 hidden md:table-cell font-mono text-xs">
+                              {r["galactic silver cup"] ?? 0}
+                            </td>
+                          )}
                           <td className="text-right py-2 px-4 font-bold text-cyan-300 font-mono">
                             {r.TOTALE.toFixed(1)}
                           </td>
@@ -824,6 +863,7 @@ export default function Competizioni() {
           {rankingType === "stagionale" ? (
             <p className="text-xs text-slate-500 mt-3 hidden md:block">
               GL = Galactic League · GC = Galactic Cup · KL = Kings League · CC = Galactic Champions Cup · SC = SuperCup
+              {conSilver && " · SIL = Galactic Silver Cup"}
             </p>
           ) : (
             <p className="text-xs text-slate-500 mt-3">
@@ -987,6 +1027,20 @@ function RankingInfoModal({ onClose }: { onClose: () => void }) {
                 <div>Chi arriva in finale (sconfitta): 0.5 punti</div>
                 <div>Chi vince il torneo: 1 punto</div>
               </div>
+            </div>
+
+            {/* Silver Cup */}
+            <div className="mt-5 mb-2 rounded-lg bg-slate-800/40 border border-slate-700 p-4">
+              <h5 className="font-bold text-zinc-200 mb-2">SIL (Galactic Silver Cup, dalla stagione 15)</h5>
+              <div className="text-xs space-y-1 text-slate-300 font-mono">
+                <div>Chi perde in semifinale: 0.5 punti</div>
+                <div>Chi arriva in finale (sconfitta): 1 punto</div>
+                <div>Chi vince il torneo: 1.5 punti</div>
+              </div>
+              <p className="mt-2 text-xs text-slate-400">
+                La giocano le eliminate della Champions Cup, quindi il massimo teorico non cambia: il
+                percorso migliore passa sempre dalla fase finale della Champions.
+              </p>
             </div>
 
             <p className="mt-3 text-xs text-slate-400">

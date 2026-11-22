@@ -8,6 +8,7 @@ type Trofei = {
   "Kings League": number;
   "galactic champions cup": number;
   "intergalactic supercup": number;
+  "galactic silver cup": number;
   cup: number;
 };
 
@@ -42,6 +43,7 @@ const COMP_IMG = {
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
+  "galactic silver cup": "/galactic-silver-cup.png",
 } as const;
 
 const COMPETIZIONI: Array<{
@@ -57,6 +59,7 @@ const COMPETIZIONI: Array<{
   { key: "Kings League",           sigla: "GKL", label: "Galactic Kings League",  icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300" },
   { key: "galactic champions cup", sigla: "GCC", label: "Galactic Champions Cup", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300" },
   { key: "intergalactic supercup", sigla: "ISC", label: "Intergalactic SuperCup", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300" },
+  { key: "galactic silver cup",    sigla: "SIL", label: "Galactic Silver Cup",    icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200" },
   { key: "cup",                    sigla: "C8/10", label: "Cup of 8 / 10",        icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300" },
 ];
 
@@ -83,6 +86,7 @@ const COMP_LABEL: Record<string, string> = {
   "Kings League": "Galactic Kings League",
   "galactic champions cup": "Galactic Champions Cup",
   "intergalactic supercup": "Intergalactic SuperCup",
+  "galactic silver cup": "Galactic Silver Cup",
   "cup of 8": "Cup of 8",
   "cup of 10": "Cup of 10",
 };
@@ -147,6 +151,14 @@ export default function Cumulate() {
       .catch(() => setStagioniRows([]))
       .finally(() => setStagioniLoading(false));
   }, [selectedSquadra]);
+
+  // Galactic Silver Cup: colonna dalla stagione 15 (o se qualcuna l'ha già vinta)
+  const competizioni = COMPETIZIONI.filter(
+    (c) =>
+      c.key !== "galactic silver cup" ||
+      (stagioneCorrente ?? 0) >= 15 ||
+      squadre.some((q) => (q.trofei["galactic silver cup"] ?? 0) > 0),
+  );
 
   const sortedSquadre = useMemo(() => {
     const arr = [...squadre];
@@ -262,7 +274,7 @@ export default function Cumulate() {
                 >
                   Squadra{sortArrow("SQUADRA")}
                 </th>
-                {COMPETIZIONI.map((c) => (
+                {competizioni.map((c) => (
                   <th
                     key={c.key}
                     className="text-center py-3 px-2 font-normal"
@@ -355,7 +367,7 @@ export default function Cumulate() {
                       </span>
                     </div>
                   </td>
-                  {COMPETIZIONI.map((c) => {
+                  {competizioni.map((c) => {
                     const n = s.trofei[c.key] ?? 0;
                     return (
                       <td
@@ -407,7 +419,7 @@ export default function Cumulate() {
       )}
 
       <p className="text-xs text-slate-500 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        {COMPETIZIONI.map((c) => (
+        {competizioni.map((c) => (
           <span key={c.key} className="inline-flex items-center gap-1">
             {c.img ? (
               <img src={c.img} alt="" className="inline h-4 w-4 object-contain" />
@@ -432,8 +444,9 @@ function StarPointsInfoModal({ onClose }: { onClose: () => void }) {
     { label: "Galactic Champions Cup", pts: 3.75, accent: "text-emerald-300", icon: "⭐", img: COMP_IMG["galactic champions cup"] },
     { label: "Galactic Cup",           pts: 2.50, accent: "text-amber-300",   icon: "🏆", img: COMP_IMG["galactic cup"] },
     { label: "Galactic Kings League",  pts: 2.00, accent: "text-purple-300",  icon: "👑", img: COMP_IMG["Kings League"] },
-    { label: "Cup of 8 / 10",          pts: 1.20, accent: "text-indigo-300",  icon: "🔟", img: COMP_IMG["cup"] },
-    { label: "Intergalactic SuperCup", pts: 0.70, accent: "text-pink-300",    icon: "🚀", img: COMP_IMG["intergalactic supercup"] },
+    { label: "Cup of 8 / 10",          pts: 1.25, accent: "text-indigo-300",  icon: "🔟", img: COMP_IMG["cup"] },
+    { label: "Intergalactic SuperCup", pts: 0.75, accent: "text-pink-300",    icon: "🚀", img: COMP_IMG["intergalactic supercup"] },
+    { label: "Galactic Silver Cup (dalla stagione 15)", pts: 0.50, accent: "text-zinc-200", icon: "🌙", img: COMP_IMG["galactic silver cup"] },
   ];
   const medaglie: Array<{ label: string; pts: number; icon: string; color: string }> = [
     { label: "Oro (1° ranking)",     pts: 0.25, icon: "🥇", color: "text-amber-300" },

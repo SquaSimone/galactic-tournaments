@@ -10,12 +10,13 @@ type AlboRow = {
   primo_star: string | null;
 };
 
-/** Le 6 competizioni nell'ordine in cui appaiono nelle colonne. */
+/** Le competizioni nell'ordine in cui appaiono nelle colonne (la Silver Cup dalla stagione 15). */
 type CompKey =
   | "galactic league"
   | "galactic cup"
   | "Kings League"
   | "galactic champions cup"
+  | "galactic silver cup"
   | "intergalactic supercup"
   | "cup"; // dinamico: cup of 8 (S1-S2) o cup of 10 (S3+)
 
@@ -27,6 +28,7 @@ const COMP_IMG: Partial<Record<CompKey, string>> = {
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
+  "galactic silver cup": "/galactic-silver-cup.png",
 };
 
 const COMPETIZIONI: Array<{
@@ -41,6 +43,7 @@ const COMPETIZIONI: Array<{
   { key: "galactic cup",           label: "Galactic Cup",           sigla: "GC",  icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300" },
   { key: "Kings League",           label: "Galactic Kings League",  sigla: "GKL", icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300" },
   { key: "galactic champions cup", label: "Galactic Champions Cup", sigla: "GCC", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300" },
+  { key: "galactic silver cup",    label: "Galactic Silver Cup",    sigla: "SIL", icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200" },
   { key: "intergalactic supercup", label: "Intergalactic SuperCup", sigla: "ISC", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300" },
   { key: "cup",                    label: "Cup of 8 / 10",          sigla: "C8/10", icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300" },
 ];
@@ -67,6 +70,11 @@ export default function AlboOro() {
       .finally(() => setLoading(false));
   }, []);
 
+  // Galactic Silver Cup: colonna solo se una stagione caricata la prevede (dalla 15) o l'ha giocata
+  const competizioni = COMPETIZIONI.filter(
+    (c) => c.key !== "galactic silver cup" || albo.some((r) => r.stagione >= 15 || r.vincitori["galactic silver cup"]),
+  );
+
   return (
     <div>
       <div className="mb-8">
@@ -74,7 +82,7 @@ export default function AlboOro() {
           Albo d'Oro
         </h1>
         <p className="text-slate-400 mt-1 text-sm">
-          Vincitori delle 6 competizioni · Top 3 del ranking stagionale · 1° del ranking cumulato · 1° per Star Points
+          Vincitori delle competizioni · Top 3 del ranking stagionale · 1° del ranking cumulato · 1° per Star Points
         </p>
       </div>
 
@@ -92,7 +100,7 @@ export default function AlboOro() {
                 <th rowSpan={2} className="text-center py-3 px-3 align-middle border-r border-slate-700">
                   Stagione
                 </th>
-                <th colSpan={6} className="text-center py-2 px-3 border-r border-slate-700 text-slate-300 normal-case text-sm font-semibold">
+                <th colSpan={competizioni.length} className="text-center py-2 px-3 border-r border-slate-700 text-slate-300 normal-case text-sm font-semibold">
                   Vincitori Coppe
                 </th>
                 <th colSpan={3} className="text-center py-2 px-3 border-r border-slate-700 text-slate-300 normal-case text-sm font-semibold">
@@ -106,7 +114,7 @@ export default function AlboOro() {
                 </th>
               </tr>
               <tr className="border-t border-slate-700">
-                {COMPETIZIONI.map((c) => (
+                {competizioni.map((c) => (
                   <th
                     key={c.key}
                     className="text-center py-2 px-2 font-normal"
@@ -138,7 +146,7 @@ export default function AlboOro() {
                   <td className="text-center py-3 px-3 font-mono font-bold text-amber-300 border-r border-slate-800">
                     S{row.stagione}
                   </td>
-                  {COMPETIZIONI.map((c) => {
+                  {competizioni.map((c) => {
                     const v = getVincitore(row.vincitori, c.key);
                     return (
                       <td
@@ -173,7 +181,7 @@ export default function AlboOro() {
       )}
 
       <p className="text-xs text-slate-500 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        {COMPETIZIONI.map((c) => (
+        {competizioni.map((c) => (
           <span key={c.key} className="inline-flex items-center gap-1">
             {c.img ? (
               <img src={c.img} alt="" className="inline h-4 w-4 object-contain" />

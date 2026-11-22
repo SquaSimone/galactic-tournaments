@@ -115,7 +115,8 @@ Note: 3 partite su 7082 hanno `risultato` non valorizzato o non interpretabile,
 vanno scartate. Le competizioni sono 7, di dimensioni molto diverse (galactic
 champions cup 2772 partite, galactic league 2268, Kings League 1410, galactic
 cup 492, cup of 10 90, intergalactic supercup 36, cup of 8 14): valutare se
-stimare un effetto competizione o ignorarlo nella prima versione.
+stimare un effetto competizione o ignorarlo nella prima versione. Dalla
+stagione 15 le competizioni diventano 8, con la Galactic Silver Cup (10.19).
 
 ## 7. Deliverable, in ordine
 
@@ -242,9 +243,12 @@ Cronologia dei formati ricostruita dai dati (partite per stagione):
 | S4 → S5 | Kings League da due leghe (A 16, B 20) a tre (A 16, B 12, C 8); playoff/playout A-B e B-C | tutte le 36 squadre |
 | S4 → S5 | Galactic Champions Cup, fase 2: le seconde della fase 1 tutte in fascia 2 (prima distribuite per ranking nelle fasce 2–4; le prime sempre in fascia 1) | 24 squadre |
 | S4 → S5 | Galactic Champions Cup, fase 2: nessuna coppia già incontrata nella fase 1 (prima 1–5 coppie a stagione) | 24 squadre |
+| S14 → S15 | Nuova competizione, la Galactic Silver Cup, per le 20 eliminate della Champions Cup: 33 partite (10.19) | 20 squadre |
 
 Le altre competizioni hanno lo stesso numero di partite e di squadre in tutte
-le 12 stagioni. Simone conferma il cambiamento di S5. I due cambi della fase 2
+le 12 stagioni. La Silver Cup della S15 non è una rottura per il modello della
+media: aggiunge partite, non cambia quelle che c'erano, e le sue regole di
+gioco si leggono dai nomi delle giornate come per le altre competizioni. Simone conferma il cambiamento di S5. I due cambi della fase 2
 della Champions sono una sua scelta, fatta insieme all'introduzione della Lega
 C: coincidono con la rottura di S5 già nel modello e non chiedono altro.
 
@@ -1049,7 +1053,10 @@ dai risultati toccati:
   risultati. Una giornata dei gironi trascina tutto il tabellone a
   eliminazione;
 - la SuperCup, se cambia una delle 4 coppe principali: dipende dalle finali e,
-  per i sostituti, dal ranking stagionale parziale;
+  per i sostituti, dal ranking stagionale parziale. Dalla stagione 15 anche
+  se cambia la Galactic Silver Cup, i cui punti entrano in quel ranking;
+- la Galactic Silver Cup (dalla stagione 15), se cambia la Champions Cup:
+  tutta se cambia la fase 1, dagli ottavi se cambia la fase 2 (10.19);
 - la Cup of 10, se cambia qualunque altra competizione: dipende dal ranking
   stagionale completo;
 - il ritorno di un'andata risimulata viene azzerato, perché il suo contesto
@@ -1519,3 +1526,99 @@ Nessuna metrica fallisce; il test principale sulla forma passa al limite
   di lega +0,18 contro +0,23, dentro l'intervallo): da riguardare alla
   prossima stagione nuova.
 - Nessuna modifica al modello in seguito alla valutazione.
+
+### 10.19 Galactic Silver Cup (dalla stagione 15)
+
+Nuova competizione, decisa da Simone. Nel DB e nel codice c'è sempre il nome
+completo: `Competizione` = `galactic silver cup`, `tipo` = `Galactic Silver
+Cup`, giornate `Galactic Silver Cup - Girone A/B/C`, `- Ottavi di Finale`,
+`- Quarti di Finale`, `- Semifinale`, `- Finale`. I nomi delle giornate sono
+unici fra le competizioni (la finale si cerca per nome) e stanno nell'ordine
+canonico delle giornate. Le stagioni fino alla 14 non cambiano:
+`PRIMA_STAGIONE_SILVER = 15`; prima il generatore risponde «non prevista» e
+la simulazione la salta.
+
+**Formato.**
+
+- Gironi: le 12 eliminate nella fase 1 della Champions (5ª e 6ª di ogni
+  girone), in 4 fasce da 3 per ranking cumulato della stagione precedente
+  (conta solo il ranking, come nella fase 1 della Champions), una squadra per
+  fascia in ognuno dei 3 gironi da 4, con sorteggio. Come nella fase 2 della
+  Champions dalla S5, due squadre dello stesso girone della fase 1 non
+  finiscono nello stesso girone. Il vincolo è sempre rispettabile: con le
+  squadre come vertici e come archi le coppie da separare (stessa fascia,
+  stessa origine), il grafo ha grado massimo 3 e nessun K4, quindi si colora
+  con 3 colori (teorema di Brooks). Il test lo verifica su tutte le 10.395
+  configurazioni. Il sorteggio è una ricerca esaustiva in ordine casuale,
+  deterministica dato il seme. Gare secche in campo neutro, niente
+  supplementari. Passano le prime, le seconde e le 2 migliori terze.
+- Ottavi, con le 8 eliminate nella fase 2 della Champions (6 quarte e 2
+  peggiori terze). Deterministici, senza sorteggio né vincoli sulle rivincite.
+  Gare secche in campo neutro, con supplementari e rigori.
+
+  | Sfida | Squadre |
+  |---|---|
+  | A | 5ª delle terze della fase 2 Champions – 2ª miglior terza Silver |
+  | B | 4ª girone A – 4ª girone D (fase 2 Champions) |
+  | C | 1ª girone A – 2ª girone B (Silver) |
+  | D | 4ª girone B – 4ª girone E |
+  | E | 6ª delle terze della fase 2 Champions – miglior terza Silver |
+  | F | 1ª girone B – 2ª girone C |
+  | G | 1ª girone C – 2ª girone A |
+  | H | 4ª girone C – 4ª girone F |
+
+  Le quarte restano accoppiate per girone (A–D, B–E, C–F): conta la posizione
+  nel girone, non i punti, come agli Europei. Le terze sono ordinate per
+  classifica.
+- Classifiche fra gironi diversi: punti, differenza reti, gol fatti, poi
+  ranking cumulato della stagione precedente, come per le migliori terze della
+  Champions.
+- Quarti A–B, C–D, E–F, G–H; semifinali (A/B)–(C/D), (E/F)–(G/H); finale.
+  A–H sono gli `ordine` 0–7, il turno dopo segue k → k // 2 e la
+  propagazione automatica del tabellone vale come per le altre coppe.
+- 18 partite nei gironi e 15 nella fase finale: 33 a stagione.
+
+**Ranking, stelle, SuperCup.**
+
+- Ranking: vincitrice 1,5, finalista 1, semifinaliste 0,5. Nessun punto per
+  le partite. Le stagioni senza Silver Cup hanno 0 per tutte.
+- Il massimo teorico, denominatore della percentuale, non cambia. Il miglior
+  percorso passa sempre dalla fase finale della Champions, e i due percorsi
+  si escludono. Il percorso più ricco con la Silver Cup vale al più 3 (fase 1
+  Champions) + 0,5 (fase 2) + 1,5 = 5, contro 12,5 della sola Champions. I
+  test lo verificano per costruzione e su una stagione simulata.
+- Stelle: 0,5 alla vincitrice. Nessuna medaglia: come per le altre coppe, le
+  medaglie vengono solo dal podio del ranking stagionale.
+- SuperCup: vincere la Silver Cup non dà il posto, perché le fonti restano le
+  4 finali. I suoi punti entrano però nel ranking parziale con cui si
+  scelgono i sostituti, quindi dalla stagione 15 la SuperCup aspetta la
+  finale della Silver Cup. L'attesa vale sempre, anche quando non serve un
+  sostituto: la dipendenza resta fissa e prevedibile.
+- Cup of 10: dalla stagione 15 il ranking stagionale completo richiede la
+  Silver Cup finita.
+
+**Dipendenze.**
+
+- Simulazione e annullamento (10.16):
+  - fase 1 della Champions → tutta la Silver Cup;
+  - fase 2 della Champions → la Silver Cup dagli ottavi;
+  - Silver Cup → i suoi turni successivi, la SuperCup e la Cup of 10;
+  - la stagione dopo, tramite il ranking cumulato, come sempre.
+- Correzioni a mano (`PUT /api/partite/risultati`):
+  - nei turni a eliminazione della Silver Cup valgono propagazione e cascata
+    su SuperCup e Cup of 10, come per le coppe principali;
+  - dopo una correzione nelle fasi a gironi della Champions o della Silver Cup
+    si ricalcolano le classifiche. Se le 12 squadre dei gironi della Silver o
+    gli abbinamenti degli ottavi non corrispondono più, quei turni e i
+    successivi si cancellano, e con loro SuperCup e Cup of 10;
+  - una classifica ancora incompleta non cancella niente.
+
+**Simulatore.** Nessuna regola nuova: le regole si leggono dai nomi delle
+giornate.
+
+- "Girone": fase a punti, niente supplementari.
+- Turni a eliminazione: gara secca, con η e supplementari; profondità 1 negli
+  ottavi e 2 dai quarti.
+- `campo = Neutro`; nessuna rotazione, che riguarda solo la fase 1 della
+  Champions.
+- Le partite scritte a mano entrano nella stima come le altre.

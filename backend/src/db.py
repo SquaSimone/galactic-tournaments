@@ -559,15 +559,20 @@ def info_partite(ids: list[int]) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def elimina_partite_competizione(stagione: int, competizione: str) -> int:
-    """Elimina tutte le partite di una competizione per una stagione
-    (usato per invalidare SuperCup/Cup of 10 quando cambia un risultato
-    a monte). Ritorna il numero di righe eliminate."""
+def elimina_partite_competizione(stagione: int, competizione: str, giornate: list[str] | None = None) -> int:
+    """Elimina le partite di una competizione per una stagione (tutte, o solo
+    le `giornate` indicate). Usato per invalidare SuperCup/Cup of 10 (e i turni
+    della Galactic Silver Cup) quando cambia un risultato a monte. Ritorna il
+    numero di righe eliminate."""
+    sql, p = 'DELETE FROM partite WHERE stagione = :s AND "Competizione" = :c', {"s": stagione, "c": competizione}
     with _connessione() as conn:
-        res = conn.execute(
-            text('DELETE FROM partite WHERE stagione = :s AND "Competizione" = :c'),
-            {"s": stagione, "c": competizione},
-        )
+        if giornate is None:
+            res = conn.execute(text(sql), p)
+        elif not giornate:
+            return 0
+        else:
+            res = conn.execute(text(sql + " AND giornata IN :g").bindparams(bindparam("g", expanding=True)),
+                               {**p, "g": list(giornate)})
     return res.rowcount
 
 

@@ -27,6 +27,7 @@ type CompKey =
   | "galactic cup"
   | "Kings League"
   | "galactic champions cup"
+  | "galactic silver cup"
   | "intergalactic supercup"
   | "cup of 10";
 
@@ -35,6 +36,7 @@ const COMPETIZIONI: { key: CompKey; label: string; statoUrl: string; roundUrl: s
   { key: "galactic cup", label: "🏆 Galactic Cup", statoUrl: "cup-stato", roundUrl: "cup-round" },
   { key: "Kings League", label: "👑 Galactic Kings League", statoUrl: "kings-stato", roundUrl: "kings-round" },
   { key: "galactic champions cup", label: "⭐ Galactic Champions Cup", statoUrl: "champions-stato", roundUrl: "champions-round" },
+  { key: "galactic silver cup", label: "🌙 Galactic Silver Cup", statoUrl: "silver-stato", roundUrl: "silver-round" },
   { key: "intergalactic supercup", label: "🚀 Intergalactic SuperCup", statoUrl: "supercup-stato", roundUrl: "supercup-round" },
   { key: "cup of 10", label: "🔟 Cup of 10", statoUrl: "cup10-stato", roundUrl: "cup10-round" },
 ];

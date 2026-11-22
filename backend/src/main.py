@@ -39,12 +39,15 @@ COMPETIZIONE_FINALI = {
     "Kings League":             "Final Four - Finale",
     "galactic champions cup":   "Fase 3 - Finale",
     "intergalactic supercup":   "Finale SuperCup",
+    "galactic silver cup":      "Galactic Silver Cup - Finale",
     "cup of 8":                 "Finale Cup of 8",
     "cup of 10":                "Finale Cup of 10",
 }
 
 # ── Cascata di invalidazione: SuperCup e Cup of 10 dipendono dai risultati
-# delle 4 coppe principali (per stabilire chi vi partecipa/qualifica) e dal
+# delle 4 coppe principali (per stabilire chi vi partecipa/qualifica), dalla
+# Galactic Silver Cup (dalla stagione 15: i suoi punti entrano nel ranking con
+# cui si scelgono i sostituti della SuperCup e il tabellone della Cup of 10) e dal
 # risultato della SuperCup stessa (per la Cup of 10). Se l'utente corregge un
 # risultato "decisivo" (cioè una partita di una fase a eliminazione diretta,
 # non una semplice partita di girone/fase a punti), le competizioni che ne
@@ -79,6 +82,11 @@ GIORNATE_DECISIVE_PRINCIPALI = {
     "galactic champions cup": {
         "Fase 3 - Ottavi di Finale", "Fase 3 - Quarti di Finale",
         "Fase 3 - Semifinale", "Fase 3 - Finale",
+    },
+    # Non dà il posto in SuperCup, ma i suoi punti decidono i sostituti.
+    "galactic silver cup": {
+        "Galactic Silver Cup - Ottavi di Finale", "Galactic Silver Cup - Quarti di Finale",
+        "Galactic Silver Cup - Semifinale", "Galactic Silver Cup - Finale",
     },
 }
 
@@ -124,6 +132,12 @@ BRACKET_CASCATA = {
     "Kings League": [
         ("Final Four - Semifinali", "single"),
         ("Final Four - Finale", "single"),
+    ],
+    "galactic silver cup": [
+        ("Galactic Silver Cup - Ottavi di Finale", "single"),
+        ("Galactic Silver Cup - Quarti di Finale", "single"),
+        ("Galactic Silver Cup - Semifinale", "single"),
+        ("Galactic Silver Cup - Finale", "single"),
     ],
     "intergalactic supercup": [
         ("Semifinale SuperCup", "single"),
@@ -501,6 +515,21 @@ def aggiorna_risultati(batch: RisultatiBatch):
     stagioni_da_invalidare_tutto = set()   # → azzera supercup + cup of 10
     stagioni_da_invalidare_cup10 = set()   # → azzera solo cup of 10
     da_valutare = list(info_prima.values()) + giornate_toccate_extra
+
+    # Galactic Silver Cup (dalla stagione 15): i gironi vengono dalla Fase 1
+    # della Champions, gli ottavi dalla Fase 2 e dai gironi della Silver. Se le
+    # classifiche non corrispondono più a ciò che è stato generato, quei turni
+    # (e i successivi) si cancellano, e con loro SuperCup e Cup of 10.
+    silver_azzerata = []
+    for stagione in sorted({m["stagione"] for m in info_prima.values()
+                            if (m["Competizione"] == "galactic champions cup"
+                                and (m["giornata"] in CHAMPIONS_FASE1_GIORNATE
+                                     or m["giornata"] in CHAMPIONS_FASE2_GIORNATE))
+                            or (m["Competizione"] == SILVER and m["giornata"] in estrattore.SILVER_GIRONI)}):
+        da = _coerenza_silver(stagione)
+        if da:
+            silver_azzerata.append({"stagione": stagione, "competizioni_azzerate": [SILVER], "da": da})
+            stagioni_da_invalidare_tutto.add(stagione)
     for meta in da_valutare:
         comp = meta["Competizione"]
         giornata = meta["giornata"]
@@ -510,7 +539,7 @@ def aggiorna_risultati(batch: RisultatiBatch):
         elif comp == "intergalactic supercup":
             stagioni_da_invalidare_cup10.add(stagione)
 
-    invalidato = []
+    invalidato = list(silver_azzerata)
     for stagione in stagioni_da_invalidare_tutto:
         n1 = elimina_partite_competizione(stagione, "intergalactic supercup")
         n2 = elimina_partite_competizione(stagione, "cup of 10")
@@ -1663,13 +1692,308 @@ def genera_champions_round(req: GeneraLeagueRequest):
     return {"stagione": stagione, "round": next_key, "label": next_label, "partite_inserite": inserite}
 
 
+# ── Galactic Silver Cup (dalla stagione 15, spec 10.19) ─────────────────────
+# Gironi: le 12 eliminate nella Fase 1 della Champions Cup (5ª e 6ª di ogni
+# girone), 4 fasce da 3 per ranking cumulato della stagione precedente (come la
+# Fase 1 della Champions: conta solo il ranking), una squadra per fascia in
+# ciascuno dei 3 gironi da 4, mai due squadre dello stesso girone della Fase 1
+# insieme. Gare secche in campo neutro, niente supplementari.
+# Passano le prime, le seconde e le 2 migliori terze.
+# Ottavi: con le 8 eliminate nella Fase 2 della Champions (le 6 quarte e le 2
+# peggiori terze), deterministici, senza sorteggio né vincoli sulle rivincite;
+# gare secche in campo neutro, con supplementari e rigori:
+#   A: 5ª delle terze della Fase 2 Champions – 2ª miglior terza Silver
+#   B: 4ª girone A – 4ª girone D (Fase 2 Champions)
+#   C: 1ª girone A – 2ª girone B (Silver)
+#   D: 4ª girone B – 4ª girone E
+#   E: 6ª delle terze della Fase 2 Champions – miglior terza Silver
+#   F: 1ª girone B – 2ª girone C
+#   G: 1ª girone C – 2ª girone A
+#   H: 4ª girone C – 4ª girone F
+# Le quarte restano accoppiate per girone (logica del calcio: conta la
+# posizione, non i punti); le terze sono ordinate per classifica. Classifiche
+# fra gironi diversi: punti, differenza reti, gol fatti, poi ranking cumulato,
+# come per le migliori terze della Champions.
+# Quarti A–B, C–D, E–F, G–H; semifinali (A/B)–(C/D), (E/F)–(G/H); finale.
+# A..H = `ordine` 0..7: il turno dopo è sempre k → k // 2 (BRACKET_CASCATA).
+SILVER = estrattore.SILVER
+SILVER_TIPO = "Galactic Silver Cup"
+PRIMA_STAGIONE_SILVER = 15
+SILVER_STEPS = [
+    ("gironi", "Gironi",           estrattore.SILVER_GIRONI),
+    ("ottavi", "Ottavi di Finale", [estrattore.SILVER_OTTAVI]),
+    ("quarti", "Quarti di Finale", [estrattore.SILVER_QUARTI]),
+    ("semi",   "Semifinali",       [estrattore.SILVER_SEMIFINALE]),
+    ("finale", "Finale",           [estrattore.SILVER_FINALE]),
+]
+SILVER_DOPO_GIRONI = [g for _, _, gs in SILVER_STEPS[1:] for g in gs]
+
+
+def silver_prevista(stagione: int) -> bool:
+    """La Galactic Silver Cup esiste dalla stagione 15 (le stagioni prima non cambiano)."""
+    return stagione >= PRIMA_STAGIONE_SILVER
+
+
+def _riga_silver(giornata: str, casa: str, trasf: str, ordine: int) -> dict:
+    return {
+        "giornata": giornata, "squadra_casa": casa, "risultato": "",
+        "squadra_trasferta": trasf, "tipo": SILVER_TIPO, "ordine": ordine,
+        "Competizione": SILVER, "campo": "Neutro",
+    }
+
+
+def _eliminate_champions_fase1(df) -> Optional[list[str]]:
+    """Le 12 eliminate nella Fase 1 della Champions (5ª e 6ª di ogni girone),
+    oppure None se la Fase 1 non è completa."""
+    if not _giornate_state(df, CHAMPIONS_FASE1_GIORNATE)["completo"]:
+        return None
+    cl1 = estrattore.costruisci_classifica_galactic_champions_cup(df, fase=1)
+    out = [r["SQUADRA"] for r in cl1.to_dict("records") if r["Posizione"] in (5, 6)]
+    return out if len(out) == 12 else None
+
+
+def _sorteggia_gironi_silver(fasce: list[list[str]], origine: dict, rng) -> list[list[str]]:
+    """3 gironi da 4, una squadra per fascia (in ordine di fascia), mai due
+    squadre dello stesso girone della Fase 1 della Champions nello stesso
+    girone (come nella Fase 2 della Champions dalla S5). Ricerca esaustiva in
+    ordine casuale: deterministica dato il seme, e trova sempre una soluzione
+    quando esiste. Esiste sempre: squadre = vertici, archi = stessa fascia
+    (4 triangoli disgiunti) e stessa origine (un accoppiamento, la 5ª e la 6ª
+    di ogni girone); grado massimo 3 e nessun K4 (ogni squadra ha un solo arco
+    d'origine), quindi per il teorema di Brooks il grafo si colora con 3
+    colori, cioè con i 3 gironi."""
+    ng = 3
+    fasce = [list(f) for f in fasce]
+    for f in fasce:
+        rng.shuffle(f)
+    squadre = [q for f in fasce for q in f]           # fascia per fascia
+    gironi: list[list[str]] = [[] for _ in range(ng)]
+
+    def bt(i: int) -> bool:
+        if i == len(squadre):
+            return True
+        q, f = squadre[i], i // ng
+        ordine = list(range(ng))
+        rng.shuffle(ordine)
+        for g in ordine:
+            if len(gironi[g]) != f or any(origine[x] == origine[q] for x in gironi[g]):
+                continue
+            gironi[g].append(q)
+            if bt(i + 1):
+                return True
+            gironi[g].pop()
+        return False
+
+    if not bt(0):
+        raise HTTPException(500, "Sorteggio dei gironi della Silver Cup non riuscito (vincolo stesso girone "
+                                 "della Fase 1 della Champions).")
+    return gironi
+
+
+def _genera_silver_gironi(stagione: int, df, rng) -> list:
+    elim = _eliminate_champions_fase1(df)
+    if elim is None:
+        raise HTTPException(409, "Serve la Fase 1 della Galactic Champions Cup completa (6 gironi con tutti "
+                                 "i risultati): le sue 12 eliminate formano i gironi.")
+    cum_pos = {r["SQUADRA"]: r["POSIZIONE"] for r in get_ranking_cumulato(stagione - 1).get("ranking", [])}
+    if any(t not in cum_pos for t in elim):
+        raise HTTPException(409, f"Serve il ranking cumulato della stagione {stagione - 1} (36 squadre).")
+    cl1 = estrattore.costruisci_classifica_galactic_champions_cup(df, fase=1)
+    origine = {r["SQUADRA"]: r["Girone"] for r in cl1.to_dict("records")}
+    elim.sort(key=lambda t: cum_pos[t])                 # migliori (cumulato) per prime
+    fasce = [list(elim[f * 3:(f + 1) * 3]) for f in range(4)]
+    gironi = _sorteggia_gironi_silver(fasce, origine, rng)
+    rows = []
+    for g, girone in enumerate(estrattore.SILVER_GIRONI):
+        teams4 = gironi[g]                              # una squadra per fascia
+        # girone all'italiana di sola andata (4 squadre → 6 partite), gare secche in campo neutro
+        pairs = [(i, j) for i in range(4) for j in range(i + 1, 4)]
+        for ordine, (i, j) in enumerate(pairs):
+            rows.append(_riga_silver(girone, teams4[i], teams4[j], ordine))
+    return rows
+
+
+def _tabellone_silver_ottavi(stagione: int, df) -> list[tuple[str, str]]:
+    """Le 8 sfide degli ottavi (A..H = ordine 0..7), dalle classifiche della
+    Fase 2 della Champions e dei gironi della Silver Cup. 409 se incomplete."""
+    if not _giornate_state(df, CHAMPIONS_FASE2_GIORNATE)["completo"]:
+        raise HTTPException(409, "Serve la Fase 2 della Galactic Champions Cup completa: le sue 6 quarte e le "
+                                 "2 peggiori terze entrano negli ottavi della Silver Cup.")
+    if not _giornate_state(df, estrattore.SILVER_GIRONI)["completo"]:
+        raise HTTPException(409, "Completa i risultati dei gironi della Galactic Silver Cup.")
+    tb = _cumulato_tiebreak_map(stagione)
+    cl2 = estrattore.costruisci_classifica_galactic_champions_cup(df, fase=2).to_dict("records")
+    Q = {_girone_letter(r["Girone"]): r["SQUADRA"] for r in cl2 if r["Posizione"] == 4}
+    terze_cc = [r["SQUADRA"] for r in
+                estrattore.costruisci_classifica_migliori_terze_champions_cup(df, tb).to_dict("records")]
+    cls = estrattore.costruisci_classifica_galactic_silver_cup(df).to_dict("records")
+    P1 = {_girone_letter(r["Girone"]): r["SQUADRA"] for r in cls if r["Posizione"] == 1}
+    P2 = {_girone_letter(r["Girone"]): r["SQUADRA"] for r in cls if r["Posizione"] == 2}
+    terze_s = [r["SQUADRA"] for r in
+               estrattore.costruisci_classifica_terze_galactic_silver_cup(df, tb).to_dict("records")]
+    if len(Q) != 6 or len(terze_cc) != 6 or len(P1) != 3 or len(P2) != 3 or len(terze_s) != 3:
+        raise HTTPException(409, "Classifiche incomplete: servono i 6 gironi della Fase 2 della Champions e i "
+                                 "3 gironi della Silver Cup con tutti i risultati.")
+    t5, t6 = terze_cc[4], terze_cc[5]          # le 2 peggiori terze della Fase 2 Champions
+    s3_1, s3_2 = terze_s[0], terze_s[1]        # le 2 migliori terze della Silver Cup
+    ottavi = [
+        (t5, s3_2),            # A
+        (Q["A"], Q["D"]),      # B
+        (P1["A"], P2["B"]),    # C
+        (Q["B"], Q["E"]),      # D
+        (t6, s3_1),            # E
+        (P1["B"], P2["C"]),    # F
+        (P1["C"], P2["A"]),    # G
+        (Q["C"], Q["F"]),      # H
+    ]
+    squadre = [q for coppia in ottavi for q in coppia]
+    if len(set(squadre)) != 16:
+        raise HTTPException(409, "Tabellone degli ottavi della Silver Cup non valido: una squadra compare due volte.")
+    return ottavi
+
+
+def _genera_silver_round(round_key: str, stagione: int, df) -> list:
+    if round_key == "ottavi":
+        return [_riga_silver(estrattore.SILVER_OTTAVI, a, b, o)
+                for o, (a, b) in enumerate(_tabellone_silver_ottavi(stagione, df))]
+    prev_g, giornata, n = {
+        "quarti": (estrattore.SILVER_OTTAVI, estrattore.SILVER_QUARTI, 4),
+        "semi": (estrattore.SILVER_QUARTI, estrattore.SILVER_SEMIFINALE, 2),
+        "finale": (estrattore.SILVER_SEMIFINALE, estrattore.SILVER_FINALE, 1),
+    }[round_key]
+    w = _winners_single_by_ordine(df, prev_g)
+    rows = []
+    for ordine in range(n):
+        a, b = w.get(2 * ordine), w.get(2 * ordine + 1)
+        if a is None or b is None:
+            raise HTTPException(409, f"'{prev_g}': risultati incompleti (le parità richiedono i rigori).")
+        rows.append(_riga_silver(giornata, a, b, ordine))
+    return rows
+
+
+def _silver_mancante(key: str, stagione: int, df, prev_completo: bool, prev_label: str) -> Optional[str]:
+    """Perché il turno `key` non si può ancora generare (None se si può)."""
+    if key == "gironi":
+        if not _cumulato_prev_ok(stagione):
+            return "Serve il ranking cumulato della stagione precedente (36 squadre)."
+        if _eliminate_champions_fase1(df) is None:
+            return "Serve la Fase 1 della Galactic Champions Cup completa (le 12 eliminate formano i gironi)."
+        return None
+    if not prev_completo:
+        return f"Completa i risultati del turno precedente ({prev_label})."
+    if key == "ottavi" and not _giornate_state(df, CHAMPIONS_FASE2_GIORNATE)["completo"]:
+        return "Serve la Fase 2 della Galactic Champions Cup completa (le 6 quarte e le 2 peggiori terze)."
+    return None
+
+
+@app.get("/api/genera/silver-stato")
+def get_silver_stato(stagione: int):
+    df = leggi_partite(stagione)
+    rounds = []
+    if not silver_prevista(stagione):
+        for key, label, giornate in SILVER_STEPS:
+            rounds.append({"key": key, "label": label, **_giornate_state(df, giornate)})
+        return {"stagione": stagione, "prevista": False, "prima_stagione": PRIMA_STAGIONE_SILVER,
+                "prev_disponibile": False, "rounds": rounds, "prossimo": None, "prossimo_label": None,
+                "prossimo_abilitato": False, "prossimo_hint": None,
+                "done_message": f"La Galactic Silver Cup si gioca dalla stagione {PRIMA_STAGIONE_SILVER}: "
+                                f"nella stagione {stagione} non è prevista."}
+    prossimo = prossimo_label = prossimo_hint = None
+    prossimo_abilitato = False
+    prev_completo, prev_label = True, ""
+    for key, label, giornate in SILVER_STEPS:
+        st = _giornate_state(df, giornate)
+        rounds.append({"key": key, "label": label, **st})
+        if prossimo is None and not st["esiste"]:
+            prossimo, prossimo_label = key, label
+            prossimo_hint = _silver_mancante(key, stagione, df, prev_completo, prev_label)
+            prossimo_abilitato = prossimo_hint is None
+        prev_completo, prev_label = st["completo"], label
+    return {
+        "stagione": stagione,
+        "prevista": True,
+        "prima_stagione": PRIMA_STAGIONE_SILVER,
+        "prev_disponibile": _cumulato_prev_ok(stagione),
+        "rounds": rounds,
+        "prossimo": prossimo,
+        "prossimo_label": prossimo_label,
+        "prossimo_abilitato": prossimo_abilitato,
+        "prossimo_hint": prossimo_hint,
+        "done_message": "Galactic Silver Cup completa." if prossimo is None else None,
+    }
+
+
+@app.post("/api/genera/silver-round")
+def genera_silver_round(req: GeneraLeagueRequest):
+    presenti = stagioni_presenti()
+    stagione = req.stagione if req.stagione is not None else (max(presenti) if presenti else 0)
+    if not silver_prevista(stagione):
+        raise HTTPException(409, f"La Galactic Silver Cup si gioca dalla stagione {PRIMA_STAGIONE_SILVER}: "
+                                 f"nella stagione {stagione} non è prevista.")
+    df = leggi_partite(stagione)
+    next_key = next_label = next_giornate = None
+    prev_completo, prev_label = True, ""
+    for key, label, giornate in SILVER_STEPS:
+        st = _giornate_state(df, giornate)
+        if not st["esiste"]:
+            next_key, next_label, next_giornate = key, label, giornate
+            break
+        prev_completo, prev_label = st["completo"], label
+    if next_key is None:
+        raise HTTPException(409, "La Galactic Silver Cup è già completa (Finale generata).")
+    manca = _silver_mancante(next_key, stagione, df, prev_completo, prev_label)
+    if manca:
+        raise HTTPException(409, manca)
+    if next_key == "gironi":
+        righe = _genera_silver_gironi(stagione, df, random.Random(req.seed))
+    else:
+        righe = _genera_silver_round(next_key, stagione, df)
+    inserite = sostituisci_partite_competizione(righe, stagione, SILVER, next_giornate)
+    return {"stagione": stagione, "round": next_key, "label": next_label, "partite_inserite": inserite}
+
+
+def _coerenza_silver(stagione: int) -> Optional[str]:
+    """Dopo una correzione a mano nelle fasi a gironi della Champions o della
+    Silver Cup: se i gironi o gli ottavi della Silver Cup già generati non
+    corrispondono più alle classifiche, li cancella (con i turni dopo) e dice
+    da dove ("gironi" o "ottavi"). Una classifica ancora incompleta non
+    cancella niente: la verifica si ripete alla correzione successiva."""
+    if not silver_prevista(stagione):
+        return None
+    df = leggi_partite(stagione)
+    sc = df[df["Competizione"] == SILVER]
+    if sc.empty:
+        return None
+    gironi = sc[sc["giornata"].isin(estrattore.SILVER_GIRONI)]
+    elim = _eliminate_champions_fase1(df)
+    if len(gironi) and elim is not None:
+        presenti = set(gironi["squadra_casa"]) | set(gironi["squadra_trasferta"])
+        if presenti != set(elim):
+            elimina_partite_competizione(stagione, SILVER)
+            return "gironi"
+    ottavi = sc[sc["giornata"] == estrattore.SILVER_OTTAVI]
+    if len(ottavi):
+        try:
+            attese = dict(enumerate(_tabellone_silver_ottavi(stagione, df)))
+        except HTTPException:
+            return None
+        presenti = {int(r["ordine"]): (r["squadra_casa"], r["squadra_trasferta"]) for _, r in ottavi.iterrows()}
+        if presenti != attese:
+            elimina_partite_competizione(stagione, SILVER, SILVER_DOPO_GIRONI)
+            return "ottavi"
+    return None
+
+
 # ── Intergalactic SuperCup ──────────────────────────────────────────────────
 # Semifinale 1: Vincitrice Galactic League vs Vincitrice Galactic Cup
 # Semifinale 2: Vincitrice Kings League vs Vincitrice Galactic Champions Cup
 # Finale: vincenti delle due semifinali. Tutte gare secche, campo neutro.
 # Plurivincitore: rappresenta solo il torneo più importante (League > Champions >
 # Cup > Kings); lo slot liberato va alla squadra col ranking stagionale parziale
-# (4 coppe, SuperCup esclusa) più alto, non già partecipante.
+# (4 coppe, SuperCup esclusa) più alto, non già partecipante. Dalla stagione 15
+# il ranking parziale contiene anche i punti della Galactic Silver Cup: vincerla
+# non dà il posto (le fonti restano le 4 finali), ma la SuperCup aspetta la
+# finale della Silver Cup, perché i suoi punti possono decidere i sostituti.
 SUPERCUP_STEPS = [
     ("semifinali", "Semifinali", ["Semifinale SuperCup"]),
     ("finale",     "Finale",     ["Finale SuperCup"]),
@@ -1701,17 +2025,29 @@ def _vincitore_finale(df, giornata: str) -> Optional[str]:
     return _winner_of_match(rows.iloc[0]) if len(rows) > 0 else None
 
 
-def _supercup_pronta(df) -> bool:
-    """True se le 4 coppe principali hanno la finale giocata (con vincitrice)."""
+def _supercup_pronta(df, stagione: int) -> bool:
+    """True se le 4 coppe principali hanno la finale giocata (con vincitrice)
+    e, dalla stagione 15, anche la Galactic Silver Cup."""
     if df.empty:
         return False
+    if silver_prevista(stagione) and _vincitore_finale(df, estrattore.SILVER_FINALE) is None:
+        return False
     return all(_vincitore_finale(df, g) is not None for g in SUPERCUP_FONTI.values())
+
+
+def _supercup_hint(stagione: int) -> str:
+    if silver_prevista(stagione):
+        return ("Servono le finali giocate di League, Cup, Kings e Champions, e quella della Galactic Silver Cup "
+                "(i suoi punti entrano nel ranking con cui si scelgono i sostituti).")
+    return "Servono le finali giocate di League, Cup, Kings e Champions."
 
 
 def _genera_supercup_semifinali(stagione: int, df, rng) -> list:
     winners = {comp: _vincitore_finale(df, g) for comp, g in SUPERCUP_FONTI.items()}
     if any(v is None for v in winners.values()):
         raise HTTPException(409, "Servono i vincitori delle 4 coppe principali (finali giocate).")
+    if not _supercup_pronta(df, stagione):
+        raise HTTPException(409, _supercup_hint(stagione))
 
     # Ogni squadra rappresenta solo il torneo più importante che ha vinto.
     team_best = {}
@@ -1763,7 +2099,7 @@ def _genera_supercup_finale(df) -> list:
 @app.get("/api/genera/supercup-stato")
 def get_supercup_stato(stagione: int):
     df = leggi_partite(stagione)
-    prev_ok = _supercup_pronta(df)
+    prev_ok = _supercup_pronta(df, stagione)
 
     rounds = []
     prossimo = prossimo_label = prossimo_hint = None
@@ -1776,7 +2112,7 @@ def get_supercup_stato(stagione: int):
             prossimo, prossimo_label = key, label
             prossimo_abilitato = prev_completo
             if not prev_completo and key == "semifinali":
-                prossimo_hint = "Servono le finali giocate di League, Cup, Kings e Champions."
+                prossimo_hint = _supercup_hint(stagione)
         prev_completo = st["completo"]
 
     done_message = None
@@ -1801,7 +2137,7 @@ def genera_supercup_round(req: GeneraLeagueRequest):
     df = leggi_partite(stagione)
 
     next_key = next_label = next_giornate = None
-    prev_completo, prev_label = _supercup_pronta(df), "finali delle 4 coppe principali"
+    prev_completo, prev_label = _supercup_pronta(df, stagione), "finali delle 4 coppe principali"
     for key, label, giornate in SUPERCUP_STEPS:
         st = _giornate_state(df, giornate)
         if not st["esiste"]:
@@ -1812,7 +2148,7 @@ def genera_supercup_round(req: GeneraLeagueRequest):
         raise HTTPException(409, "La Intergalactic SuperCup è già completa (Finale generata).")
     if not prev_completo:
         if next_key == "semifinali":
-            raise HTTPException(409, "Servono le finali giocate di League, Cup, Kings e Champions.")
+            raise HTTPException(409, _supercup_hint(stagione))
         raise HTTPException(409, f"Completa i risultati del turno precedente ({prev_label}) prima di generare {next_label}.")
 
     rng = random.Random(req.seed)
@@ -1841,6 +2177,12 @@ def _riga_cup10(giornata: str, casa: str, trasf: str, ordine: int, neutro: bool)
         "squadra_trasferta": trasf, "tipo": "Cup of 10", "ordine": ordine,
         "Competizione": "cup of 10", "campo": "Neutro" if neutro else casa,
     }
+
+
+def _cup10_hint(stagione: int) -> str:
+    if silver_prevista(stagione):
+        return "Serve la stagione completa (League, Cup, Kings, Champions, Silver Cup, SuperCup)."
+    return "Serve la stagione completa (League, Cup, Kings, Champions, SuperCup)."
 
 
 def _seasonal_ranking_order(stagione: int):
@@ -1912,7 +2254,7 @@ def get_cup10_stato(stagione: int):
             prossimo, prossimo_label = key, label
             prossimo_abilitato = prev_completo
             if not prev_completo and key == "ottavi":
-                prossimo_hint = "Serve la stagione completa (League, Cup, Kings, Champions, SuperCup)."
+                prossimo_hint = _cup10_hint(stagione)
         prev_completo = st["completo"]
 
     done_message = None
@@ -1948,7 +2290,7 @@ def genera_cup10_round(req: GeneraLeagueRequest):
         raise HTTPException(409, "La Cup of 10 è già completa (Finale generata).")
     if not prev_completo:
         if next_key == "ottavi":
-            raise HTTPException(409, "Serve la stagione completa (League, Cup, Kings, Champions, SuperCup).")
+            raise HTTPException(409, _cup10_hint(stagione))
         raise HTTPException(409, f"Completa i risultati del turno precedente ({prev_label}) prima di generare {next_label}.")
 
     if next_key == "ottavi":
@@ -2309,6 +2651,10 @@ def _calcola_ranking_stagione(stagione: int, thirds_tiebreak: Optional[dict] = N
         comp_presenti = set(df_partite["Competizione"].dropna().unique())
         if not COMP_RICHIESTE_RANKING.issubset(comp_presenti):
             return None, None
+        # Dalla stagione 15 anche la Galactic Silver Cup, finita (la Cup of 10
+        # si sorteggia dal ranking completo).
+        if silver_prevista(stagione) and _vincitore_finale(df_partite, estrattore.SILVER_FINALE) is None:
+            return None, None
 
     df_class_league = estrattore.costruisci_classifica_galactic_league(df_partite)
     df_r_league    = estrattore.costruisci_ranking_galactic_league(df_partite, df_class_league)
@@ -2316,12 +2662,17 @@ def _calcola_ranking_stagione(stagione: int, thirds_tiebreak: Optional[dict] = N
     df_r_kings     = estrattore.costruisci_ranking_kings_league(df_partite, df_class_league)
     df_r_champions = estrattore.costruisci_ranking_galactic_champions_cup(df_partite, df_class_league, thirds_tiebreak)
     df_r_supercup  = estrattore.costruisci_ranking_intergalactic_supercup(df_partite, df_class_league)
+    # Galactic Silver Cup: 0 per tutte nelle stagioni senza. Il massimo teorico
+    # (denominatore della percentuale) non la contiene: il miglior percorso passa
+    # dalla fase finale della Champions, e i due percorsi si escludono.
+    df_r_silver    = estrattore.costruisci_ranking_galactic_silver_cup(df_partite, df_class_league)
 
     df_ranking = (df_r_league
                   .merge(df_r_cup,       on="SQUADRA")
                   .merge(df_r_kings,     on="SQUADRA")
                   .merge(df_r_champions, on="SQUADRA")
-                  .merge(df_r_supercup,  on="SQUADRA"))
+                  .merge(df_r_supercup,  on="SQUADRA")
+                  .merge(df_r_silver,    on="SQUADRA"))
     df_ranking = estrattore.aggiungi_totale_ranking(df_ranking)
 
     df_ranking_max = estrattore.aggiungi_totale_ranking(
@@ -2551,6 +2902,7 @@ STAR_POINTS_TROFEI = {
     "Kings League":             2.00,
     "galactic champions cup":   3.75,
     "intergalactic supercup":   0.75,
+    "galactic silver cup":      0.50,
     "cup":                      1.25,
 }
 STAR_POINTS_MEDAGLIE = {
@@ -2588,6 +2940,7 @@ def get_cumulato_squadre(stagione_max: Optional[int] = None):
                 "Kings League": 0,
                 "galactic champions cup": 0,
                 "intergalactic supercup": 0,
+                "galactic silver cup": 0,
                 "cup": 0,
             },
             "medaglie": {"oro": 0, "argento": 0, "bronzo": 0},
@@ -2608,7 +2961,7 @@ def get_cumulato_squadre(stagione_max: Optional[int] = None):
     stagioni = [s for s in stagioni_all if s <= stagione_max]
 
     for s in stagioni:
-        # Trofei: vincitori delle 6 competizioni
+        # Trofei: vincitori delle competizioni (7 dalla stagione 15)
         for comp, winner in _vincitori_competizioni(s).items():
             if winner and winner in stats:
                 k = _comp_key_trofeo(comp)
@@ -2631,7 +2984,7 @@ def get_cumulato_squadre(stagione_max: Optional[int] = None):
                 elif pos == 3:
                     stats[sq]["medaglie"]["bronzo"] += 1
 
-    # Totale trofei (somma delle 6 competizioni) e Star Points
+    # Totale trofei (somma delle competizioni) e Star Points
     for sq in stats:
         stats[sq]["totale_trofei"] = sum(stats[sq]["trofei"].values())
         stats[sq]["star_points"] = _calcola_star_points(
@@ -2909,6 +3262,11 @@ STORICO_CONFIG = {
         "finale_g": "Finale SuperCup",
         "semi_single": "Semifinale SuperCup",
     },
+    "silver-cup": {
+        "comp": "galactic silver cup",
+        "finale_g": "Galactic Silver Cup - Finale",
+        "semi_single": "Galactic Silver Cup - Semifinale",
+    },
 }
 
 
@@ -3165,7 +3523,7 @@ def get_h2h(squadra: str, avversaria: str):
 def get_albo_oro():
     """
     Albo d'oro: per ogni stagione caricata, restituisce:
-      - vincitori delle 6 competizioni
+      - vincitori delle competizioni (con la Galactic Silver Cup dalla stagione 15)
       - top 3 del ranking stagionale (1°, 2°, 3°)
       - 1° del ranking cumulato di quella stagione
     """
@@ -3231,6 +3589,7 @@ TURNI_COMPETIZIONE: dict[str, list[tuple[str, list[str]]]] = {
     "galactic cup": [(k, g) for k, _, g in CUP_ROUNDS],
     "Kings League": [(k, g) for k, _, g in KINGS_STEPS],
     "galactic champions cup": [(k, g) for k, _, g in CHAMPIONS_STEPS],
+    "galactic silver cup": [(k, g) for k, _, g in SILVER_STEPS],          # dalla stagione 15
     "intergalactic supercup": [(k, g) for k, _, g in SUPERCUP_STEPS],
     "cup of 10": [(k, g) for k, _, g in CUP10_STEPS],
 }
@@ -3345,12 +3704,17 @@ def _stagione_successiva(stagione: int) -> None:
 
 def _invalida_dopo(stagione: int, competizione: str, indice: int) -> None:
     """Che cosa dipende da un turno che cambia: i turni successivi della
-    competizione (sorteggiati o abbinati dai suoi risultati); SuperCup se cambia
-    una delle 4 coppe principali (finali e ranking stagionale parziale); Cup of
-    10 se cambia qualunque altra competizione (ranking stagionale completo);
-    il calendario della stagione successiva."""
+    competizione (sorteggiati o abbinati dai suoi risultati); la Galactic
+    Silver Cup se cambia la Fase 1 della Champions (tutta: ne escono le 12
+    eliminate dei gironi) o la Fase 2 (dagli ottavi: ne escono le quarte e le
+    2 peggiori terze); SuperCup se cambia una delle 4 coppe principali o la
+    Silver Cup (finali e ranking stagionale parziale, che sceglie i
+    sostituti); Cup of 10 se cambia qualunque altra competizione (ranking
+    stagionale completo); il calendario della stagione successiva."""
     dopo = [g for _, gs in TURNI_COMPETIZIONE[competizione][indice + 1:] for g in gs]
     dbm.elimina_giornate(stagione, competizione, dopo)
+    if competizione == "galactic champions cup" and indice <= 1:
+        dbm.elimina_giornate(stagione, SILVER, None if indice == 0 else SILVER_DOPO_GIRONI)
     if competizione in COMPETIZIONI_CASCATA:
         dbm.elimina_giornate(stagione, "intergalactic supercup")
     if competizione != "cup of 10":
@@ -3482,7 +3846,8 @@ def _genera_turno(competizione: str, stagione: int, seed: int) -> None:
             genera_league_knockout(req)
         return
     {"galactic cup": genera_cup_round, "Kings League": genera_kings_round,
-     "galactic champions cup": genera_champions_round, "intergalactic supercup": genera_supercup_round,
+     "galactic champions cup": genera_champions_round, "galactic silver cup": genera_silver_round,
+     "intergalactic supercup": genera_supercup_round,
      "cup of 10": genera_cup10_round}[competizione](req)
 
 
@@ -3491,6 +3856,8 @@ def _un_turno(ctx, stagione: int, ferme: dict) -> Optional[dict]:
     competizioni), generato se manca, simulato e verificato. None se non c'è
     niente da fare; `ferme` raccoglie perché una competizione non può andare avanti."""
     for comp, turni in TURNI_COMPETIZIONE.items():
+        if comp == SILVER and not silver_prevista(stagione):
+            continue
         for key, giornate in turni:
             righe = dbm.righe_partite(stagione, comp, giornate)
             generato = False
