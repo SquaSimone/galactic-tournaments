@@ -326,3 +326,53 @@ partite ai rigori senza il 90' scritto è selezionata sull'esito (sono pareggi
 al 90'). Includendole, il Σz² del test principale passerebbe da 12,10 a circa
 11,75: il superamento regge a maggior ragione. Dettagli in
 `docs/preregistrazione/s13-valutazione-nota.md`. Il report non è stato rifatto.
+
+## 8. Seconda applicazione: stagione 14 (28/11/2026)
+
+Stesso protocollo (`preregistrazione-s13-1`), applicato alla S14 senza
+modifiche. Congelamento `docs/preregistrazione/s14-congelamento.json`
+(stima 5, commit `cdf8a8b`; codice congelato `7c827c4`), registrato nel DB
+come congelamento id 2 prima del primo risultato: calendario di 436 partite,
+tutte vuote. Valutazione ufficiale: `docs/preregistrazione/s14-valutazione.json`.
+Stagione 14: 591 partite, tutte manuali, 585 col 90' noto. **Il test
+principale fallisce.**
+
+| Metrica | Osservato | Atteso | Soglia o intervallo | Esito |
+|---|---|---|---|---|
+| Gol a partita al 90' | 3,48 | 3,38 | 3,01–3,76 | passa |
+| Forma condizionata al totale (principale) | Σz² 18,84 | | soglia 13,15 | **fallisce, p = 0,012** |
+| Log-score contro B (sola media di lega) | +0,209 | +0,230 | ≥ +0,148 | passa |
+| Log-score contro A (senza deriva) | −0,0002 | +0,0001 | ≥ −0,0009 | passa |
+| DSS contro B | +0,480 | +0,518 | ≥ +0,328 | passa |
+| DSS contro A | −0,0007 | +0,0001 | ≥ −0,0021 | passa |
+
+Controlli di massima: rotazione +0,03 (errore standard 0,13); supplementari 18
+(23,9 attesi con η, 17,9 con η = 0); rigori 8 (7,2 attesi).
+
+Forma condizionata al totale, osservati − attesi: 2-0 +14,9 (z +2,8), 1-1
+−14,9 (z −2,8), 3-1 +8,7, 2-1 +5,8, 2-2 −1,0. A 2 gol totali le classi sono
+solo 2-0 e 1-1, quindi i primi due scarti sono un fenomeno solo; la soglia
+viene dalla distribuzione simulata della stessa statistica e ne tiene conto.
+Tabella descrittiva: 1-0 32 contro 51,5 attesi (z −1,8), 2-0 87 contro 68
+(z +1,9), 2-1 104 contro 89,5 (z +1,6); Σz² 12,28, p 0,16. Lettura: meno
+pareggi e meno vittorie di misura, più vittorie con due gol di scarto, oltre
+quanto la stima 5 abbia catturato.
+
+**Partite censurate.** 6 partite ai rigori senza il 90' scritto (4 a 1-1 e 2 a
+2-2 alla fine dei supplementari). Escluderle seleziona sull'esito, come nella
+S13; contandole con i punteggi compatibili (calcolo approssimato, forze
+puntuali) il Σz² scende a circa 15,4, ancora sopra la soglia: il fallimento
+non dipende da loro. **Restano censurate:** nessun 90' viene aggiunto a
+posteriori, né per la valutazione né per la stima, perché sarebbe un dato
+creato dopo aver visto il risultato. Il modello le tratta già come censurate
+(somma sui 90' compatibili).
+
+**Regola dalla S15:** per ogni partita che va ai supplementari Simone scrive
+anche il 90', con la notazione `x-y [z-w] (a-b)`.
+
+**Conseguenze.** Il fallimento resta tale: nessuna soglia cambia e nessuna
+modifica del modello si giustifica con la S14. L'ipotesi che lo stile sui
+margini si muova più in fretta dei pesi del modello (S13: eccesso di 2-1; S14:
+2-0 contro 1-1) è nata guardando i dati: si controlla prima con un'analisi di
+sola lettura (deriva o salto, criterio fissato prima di guardare) e, se porta
+a una modifica, con un nuovo protocollo pre-registrato sulla S15.
