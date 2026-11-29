@@ -1,0 +1,2 @@
+# Script eseguiti in Linux (container): sempre LF
+*.sh text eol=lf
