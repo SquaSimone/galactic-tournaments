@@ -547,12 +547,12 @@ def elimina_giornate(stagione: int, competizione: str | None = None, giornate: l
 
 
 def info_partite(ids: list[int]) -> list[dict]:
-    """Per ogni id, ritorna stagione/Competizione/giornata (righe non trovate
+    """Per ogni id, ritorna stagione/Competizione/giornata/squadre (righe non trovate
     vengono semplicemente omesse)."""
     if not ids:
         return []
     stmt = text(
-        'SELECT id, stagione, "Competizione", giornata FROM partite WHERE id IN :ids'
+        'SELECT id, stagione, "Competizione", giornata, squadra_casa, squadra_trasferta FROM partite WHERE id IN :ids'
     ).bindparams(bindparam("ids", expanding=True))
     with _connessione() as conn:
         rows = conn.execute(stmt, {"ids": ids}).mappings().all()

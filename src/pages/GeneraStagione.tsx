@@ -41,6 +41,14 @@ const COMPETIZIONI: { key: CompKey; label: string; statoUrl: string; roundUrl: s
   { key: "cup of 10", label: "🔟 Cup of 10", statoUrl: "cup10-stato", roundUrl: "cup10-round" },
 ];
 
+/** Testo di un errore del backend: stringa, oppure {messaggio, errori[]}. */
+function testoErrore(detail: unknown): string {
+  if (!detail) return "";
+  if (typeof detail === "string") return detail;
+  const d = detail as { messaggio?: string; errori?: string[] };
+  return [d.messaggio, ...(d.errori ?? [])].filter(Boolean).join(" · ");
+}
+
 /** Sezione "Genera Stagione": sorteggia le competizioni una alla volta (League,
  *  Cup, …) turno per turno e permette di inserire i risultati. Convive con
  *  l'import Excel — non lo sostituisce. */
@@ -173,7 +181,7 @@ export default function GeneraStagione() {
         body: JSON.stringify({ risultati: cambiati }),
       });
       const d = await res.json();
-      if (!res.ok) throw new Error(d.detail || "Errore nel salvataggio");
+      if (!res.ok) throw new Error(testoErrore(d.detail) || "Errore nel salvataggio");
       let msg = `Salvati ${d.aggiornate} risultati.`;
       if (d.propagato && d.propagato.length > 0) {
         const giornateUniche = Array.from(
@@ -188,6 +196,9 @@ export default function GeneraStagione() {
           )
           .join("; ");
         msg += ` ⚠️ Hai modificato un risultato decisivo: per coerenza sono stati azzerati i risultati di ${dettagli}. Rigenerali quando vuoi.`;
+      }
+      if (d.avvisi && d.avvisi.length > 0) {
+        msg += ` ⚠️ ${d.avvisi.join(" · ")}`;
       }
       setSaveMsg(msg);
       refresh(stagione!, competizione); // ricarica → aggiorna abilitazione turni
@@ -247,7 +258,7 @@ export default function GeneraStagione() {
         body: JSON.stringify(json),
       });
       const d = await res.json();
-      if (!res.ok) throw new Error(d.detail || "Errore nell'importazione");
+      if (!res.ok) throw new Error(testoErrore(d.detail) || "Errore nell'importazione");
       setBackupMsg(`Importate ${d.partite_importate} partite (stagioni ${(d.stagioni || []).join(", ")}).`);
       const s = await fetch(`${API_URL}/stagioni`).then((r) => r.json());
       setStagioni(s.stagioni || []);

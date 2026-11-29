@@ -13,7 +13,7 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from src import estrattore, sorteggio
+from src import estrattore, sorteggio, validazione_risultati
 from src.db import (
     leggi_partite,
     salva_partite,
@@ -469,6 +469,39 @@ def _controlla_sfide_andata_ritorno(info: dict, nuovi: dict) -> None:
                                              "pari) nel ritorno.") from e
 
 
+def _andata_di(stagione, competizione, giornata, casa, trasf, nuovi_per_chiave: dict) -> Optional[str]:
+    """Risultato dell'andata di un ritorno: quello in arrivo nello stesso blocco, altrimenti quello salvato."""
+    g_and = giornata.replace("Ritorno", "Andata")
+    chiave = (stagione, competizione, g_and, trasf, casa)
+    if chiave in nuovi_per_chiave:
+        return nuovi_per_chiave[chiave]
+    for a in partite_giornata(stagione, competizione, g_and):
+        if (a["squadra_casa"], a["squadra_trasferta"]) == (trasf, casa):
+            return a["risultato"]
+    return None
+
+
+def _valida_inserimenti(info: dict, nuovi: dict) -> list[str]:
+    """409 con i motivi se un risultato non è leggibile o non è coerente con il
+    turno (validazione_risultati); niente viene salvato. Ritorna gli avvisi."""
+    per_chiave = {(m["stagione"], m["Competizione"], m["giornata"], m["squadra_casa"], m["squadra_trasferta"]):
+                  nuovi[pid] for pid, m in info.items() if pid in nuovi}
+    errori, avvisi = [], []
+    for pid, testo in nuovi.items():
+        m = info.get(pid)
+        if m is None:
+            continue
+        andata = (_andata_di(m["stagione"], m["Competizione"], m["giornata"], m["squadra_casa"],
+                             m["squadra_trasferta"], per_chiave) if "Ritorno" in m["giornata"] else None)
+        quale = f"{m['squadra_casa']}-{m['squadra_trasferta']}"
+        errori += [f"{quale}, {e}" for e in validazione_risultati.errori(testo, m["giornata"], andata)]
+        avvisi += [f"{quale}, {a}" for a in validazione_risultati.avvisi(testo, m["giornata"], int(m["stagione"]))]
+    if errori:
+        raise HTTPException(409, {"messaggio": "Risultati non validi: nessun risultato è stato salvato.",
+                                  "errori": errori})
+    return avvisi
+
+
 @app.put("/api/partite/risultati")
 def aggiorna_risultati(batch: RisultatiBatch):
     """Aggiorna in blocco il risultato di una o più partite (per id).
@@ -490,7 +523,9 @@ def aggiorna_risultati(batch: RisultatiBatch):
     # Prima di scrivere: nessuna sfida andata/ritorno può restare in parità senza
     # rigori (la propagazione non saprebbe chi far passare). Si rifiuta tutto il
     # blocco, così non resta uno stato scritto a metà.
-    _controlla_sfide_andata_ritorno(info_prima, {u.id: u.risultato for u in batch.risultati})
+    nuovi = {u.id: u.risultato for u in batch.risultati}
+    avvisi = _valida_inserimenti(info_prima, nuovi)
+    _controlla_sfide_andata_ritorno(info_prima, nuovi)
 
     aggiornate = 0
     for u in batch.risultati:
@@ -557,7 +592,8 @@ def aggiorna_risultati(batch: RisultatiBatch):
                 "competizioni_azzerate": ["cup of 10"],
             })
 
-    return {"aggiornate": aggiornate, "invalidato": invalidato, "propagato": giornate_toccate_extra}
+    return {"aggiornate": aggiornate, "invalidato": invalidato, "propagato": giornate_toccate_extra,
+            "avvisi": avvisi}
 
 
 # ── Export / Import (backup e trasferimento, in JSON) ───────────────────────
@@ -624,6 +660,18 @@ def import_partite(payload: ImportPartiteRequest):
             raise HTTPException(
                 400, "Il file non indica l'origine dei risultati: dichiarare 'manuale', 'motore' "
                      "o 'simulata_corretta' (campo 'origine' della richiesta).")
+    # Stesso controllo degli inserimenti a mano, prima di toccare il DB.
+    errori = []
+    chiavi = {(int(r["stagione"]), r.get("Competizione"), r.get("giornata"), r.get("squadra_casa"),
+               r.get("squadra_trasferta")): r.get("risultato") for r in partite if r.get("stagione") is not None}
+    for (s, comp, g, casa, trasf), testo in chiavi.items():
+        g = str(g or "")
+        andata = chiavi.get((s, comp, g.replace("Ritorno", "Andata"), trasf, casa)) if "Ritorno" in g else None
+        errori += [f"stagione {s}, {comp}, {casa}-{trasf}, {e}"
+                   for e in validazione_risultati.errori(testo, g, andata)]
+    if errori:
+        raise HTTPException(409, {"messaggio": "Il file contiene risultati non validi: niente è stato importato.",
+                                  "errori": errori})
     df_per_stagione = {}
     for s, righe in per_stagione.items():
         df = pd.DataFrame(righe).drop(columns=["id", "stagione"], errors="ignore")
