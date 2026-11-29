@@ -13,12 +13,29 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init.sh:/docker-entrypoint-initdb.d/init.sh
-      - ./db/migrations:/migrations
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-galactic}"]
       interval: 5s
       timeout: 5s
       retries: 5
+
+  # Unica strada per le migration (spec 10.20): su un volume nuovo applica e
+  # registra tutto; su un DB aggiornato non fa niente; con dati e migration in
+  # sospeso si ferma (serve `python -m src.migrazioni applica --backup <file>`).
+  migrazioni:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-galactic}:${POSTGRES_PASSWORD:-changeme_in_production}@db:5432/${POSTGRES_DB:-galactic_tournaments}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend/src:/app/src:ro
+      - ./db/migrations:/db/migrations:ro
+    command: ["python", "-m", "src.migrazioni", "inizializza"]
 
   backend:
     build:
@@ -33,6 +50,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrazioni:
+        condition: service_completed_successfully
     volumes:
       - ./backend/src:/app/src
 

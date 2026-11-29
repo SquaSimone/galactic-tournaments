@@ -1737,3 +1737,12 @@ nuova. Le migration sono idempotenti. Il DB vero (29/11/2026): schema completo,
 a runtime resta solo per i DB di prova dei test, che la chiedono esplicitamente
 (`db.CREA_SCHEMA_RUNTIME`). Un test fallisce se l'app esegue DDL su uno schema
 incompleto; un altro costruisce un DB nuovo con il comando.
+
+Volume nuovo: `db/init.sh` (container di Postgres, senza Python) crea solo il
+database e non applica più file. Lo schema lo costruisce il servizio
+`migrazioni` del compose con `python -m src.migrazioni inizializza`, prima del
+backend: DB vuoto → applica e registra tutto senza backup (non c'è niente da
+salvare); DB aggiornato → niente; DB con dati e migration in sospeso → si ferma
+e chiede `applica --backup`, e il backend non parte. Verificato su un volume
+nuovo (container usa e getta, 29/11/2026): 11 migration registrate, schema
+completo, seconda esecuzione senza effetti.
