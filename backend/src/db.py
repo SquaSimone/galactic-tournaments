@@ -97,8 +97,62 @@ class OrigineNonDichiarata(ValueError):
     """Partite scritte senza dichiarare l'origine, o con un valore non ammesso."""
 
 
+# ── Schema: solo migration esplicite ─────────────────────────────────────────
+# L'app non applica migration all'avvio né alle richieste: verifica che lo
+# schema ci sia e, se manca qualcosa, si ferma dicendo quale comando eseguire
+# (`python -m src.migrazioni applica --backup <file>`, dopo un backup). Le
+# funzioni _ensure_* creano lo schema solo se CREA_SCHEMA_RUNTIME è vero: lo
+# accendono esplicitamente i test, sui loro DB di prova (SQLite in memoria,
+# schemi temporanei di Postgres). Mai sul DB vero.
+CREA_SCHEMA_RUNTIME = False
+_schema_verificato: "weakref.WeakSet" = weakref.WeakSet()
+
+
+class SchemaNonAggiornato(RuntimeError):
+    """Il DB non ha lo schema che il codice si aspetta: mancano migration."""
+
+
+def _schema_atteso() -> dict[str, set[str]]:
+    atteso = {"partite": {"origine", "simulazione_id", "tentativo"},
+              "stagioni_generate": {"stagione", "template_idx"}, "squadre": {"id", "nome"},
+              "congelamenti": {"id", "stima_id", "protocollo", "file", "file_sha256", "stima_impronta"}}
+    for t in (stime_modello, estrazioni_deriva, forze_squadra, stima_corrente, deriva_stagioni,
+              impostazioni_simulatore, stagioni_sotto_test, simulazioni, tentativi):
+        atteso[t.name] = {c.name for c in t.columns}
+    return atteso
+
+
+def mancanze_schema(conn) -> list[str]:
+    """Tabelle e colonne attese che mancano nel DB (lista vuota se lo schema è completo)."""
+    from sqlalchemy import inspect
+    ins = inspect(conn)
+    tabelle = set(ins.get_table_names())
+    out = []
+    for t, cols in sorted(_schema_atteso().items()):
+        if t not in tabelle:
+            out.append(f"tabella {t}")
+            continue
+        presenti = {c["name"] for c in ins.get_columns(t)}
+        out += [f"colonna {t}.{c}" for c in sorted(cols - presenti)]
+    return out
+
+
+def _verifica_schema(conn) -> None:
+    if conn.engine in _schema_verificato:
+        return
+    mancano = mancanze_schema(conn)
+    if mancano:
+        raise SchemaNonAggiornato(
+            "schema del DB non aggiornato, mancano: " + ", ".join(mancano) + ". L'app non applica migration da "
+            "sola: fai un backup ed esegui `python -m src.migrazioni applica --backup <file del backup>`.")
+    _schema_verificato.add(conn.engine)
+
+
 def _ensure_origine(conn) -> None:
     """Colonna `origine` su `partite`, come la migration 006 (idempotente)."""
+    if not CREA_SCHEMA_RUNTIME:
+        _verifica_schema(conn)
+        return
     if conn.engine in _origine_verificata:
         return
     from sqlalchemy import inspect
@@ -639,6 +693,9 @@ def sostituisci_squadra_partita(partita_id: int, vecchia: str, nuova: str) -> bo
 # volumi DB già inizializzati senza ri-eseguire le migrazioni.
 
 def _ensure_generazione_table(conn) -> None:
+    if not CREA_SCHEMA_RUNTIME:
+        _verifica_schema(conn)
+        return
     conn.execute(text(
         "CREATE TABLE IF NOT EXISTS stagioni_generate ("
         "  stagione     INTEGER PRIMARY KEY,"
@@ -681,6 +738,9 @@ def registra_template(stagione: int, template_idx: int) -> None:
 # migrazioni non girano sui volumi già inizializzati.
 
 def _ensure_squadre_table(conn) -> None:
+    if not CREA_SCHEMA_RUNTIME:
+        _verifica_schema(conn)
+        return
     conn.execute(text(
         "CREATE TABLE IF NOT EXISTS squadre ("
         "  id    INTEGER PRIMARY KEY,"
@@ -778,7 +838,8 @@ estrazioni_deriva = Table(
 )
 
 # Estrazione in uso e posizione dei cursori di deriva per stagione: forze
-# (cursore) e livello dei gol (cursore_livello, z_livello: un dado per stagione).
+# (cursore), livello dei gol (cursore_livello, z_livello: un dado per stagione)
+# e richiamo delle forze verso il centro (cursore_richiamo, migration 011).
 deriva_stagioni = Table(
     "deriva_stagioni", _meta_simulatore,
     Column("stagione", Integer, primary_key=True, autoincrement=False),
@@ -787,8 +848,10 @@ deriva_stagioni = Table(
     Column("z_livello", Float, nullable=False),
     Column("cursore_livello", Float, nullable=False),
     Column("aggiornata", DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()),
+    Column("cursore_richiamo", Float, nullable=False, server_default="1"),
     CheckConstraint("cursore >= 0 AND cursore <= 3", name="ck_deriva_cursore"),
     CheckConstraint("cursore_livello >= 0 AND cursore_livello <= 3", name="ck_deriva_cursore_livello"),
+    CheckConstraint("cursore_richiamo >= 0 AND cursore_richiamo <= 1", name="ck_deriva_cursore_richiamo"),
 )
 
 # Stagioni sotto test (pre-registrazione, migration 010): mentre una stagione è
@@ -867,11 +930,12 @@ _NON_TOCCARE = object()
 def _ensure_forze_tables(conn) -> None:
     from src.squadre import RegistroSquadre
     _ensure_squadre_table(conn)
-    _seed_squadre(conn, RegistroSquadre.da_file())
-    _meta_simulatore.create_all(conn, tables=[stime_modello, estrazioni_deriva, forze_squadra, stima_corrente,
-                                              deriva_stagioni, impostazioni_simulatore, stagioni_sotto_test],
-                                checkfirst=True)
-    _ensure_deriva(conn)
+    _seed_squadre(conn, RegistroSquadre.da_file())          # dati di riferimento, non schema
+    if CREA_SCHEMA_RUNTIME:
+        _meta_simulatore.create_all(conn, tables=[stime_modello, estrazioni_deriva, forze_squadra, stima_corrente,
+                                                  deriva_stagioni, impostazioni_simulatore, stagioni_sotto_test],
+                                    checkfirst=True)
+        _ensure_deriva(conn)
     # Database con stime ma senza puntatore (prima della migration 005): la
     # corrente è quella i cui valori stanno in forze_squadra.
     if conn.execute(text("SELECT COUNT(*) FROM stima_corrente")).scalar() == 0:
@@ -886,6 +950,9 @@ _deriva_verificata: "weakref.WeakSet" = weakref.WeakSet()
 def _ensure_deriva(conn) -> None:
     """Colonne della deriva su forze_squadra e registro non cancellabile, come
     la migration 008 (idempotente; le tabelle nuove le crea create_all)."""
+    if not CREA_SCHEMA_RUNTIME:
+        _verifica_schema(conn)
+        return
     if conn.engine in _deriva_verificata:
         return
     from sqlalchemy import inspect
@@ -896,6 +963,12 @@ def _ensure_deriva(conn) -> None:
     if "estrazione_id" not in colonne:
         conn.execute(text("ALTER TABLE forze_squadra ADD COLUMN estrazione_id INTEGER "
                           "REFERENCES estrazioni_deriva (id)"))
+    # migration 011: cursore del richiamo per stagione (1 = neutro)
+    if "cursore_richiamo" not in {c["name"] for c in inspect(conn).get_columns("deriva_stagioni")}:
+        vincolo = (" CONSTRAINT ck_deriva_cursore_richiamo CHECK (cursore_richiamo >= 0 AND cursore_richiamo <= 1)"
+                   if conn.dialect.name == "postgresql" else "")
+        conn.execute(text("ALTER TABLE deriva_stagioni ADD COLUMN cursore_richiamo DOUBLE PRECISION "
+                          "NOT NULL DEFAULT 1" + vincolo))
     if conn.dialect.name == "postgresql":
         conn.exec_driver_sql(SQL_DERIVA_POSTGRES)
     _deriva_verificata.add(conn.engine)
@@ -1111,7 +1184,7 @@ def leggi_deriva() -> dict[int, dict]:
     with _connessione() as conn:
         _ensure_forze_tables(conn)
         righe = conn.execute(text(
-            "SELECT d.stagione, d.cursore, d.z_livello, d.cursore_livello, d.estrazione_id, "
+            "SELECT d.stagione, d.cursore, d.z_livello, d.cursore_livello, d.cursore_richiamo, d.estrazione_id, "
             "  e.tentativo, e.seme, e.sigma, e.stima_id, "
             "  e.stagione_base, e.creata "
             "FROM deriva_stagioni d JOIN estrazioni_deriva e ON e.id = d.estrazione_id")).mappings().all()
@@ -1128,7 +1201,7 @@ def prossimo_tentativo_deriva(stagione: int) -> int:
 
 def scrivi_estrazione(stagione: int, stagione_base: int, stima_id: int | None, tentativo: int, seme: int,
                       sigma: float, cursore: float, z: dict[int, tuple[float, float]], z_livello: float,
-                      cursore_livello: float) -> int:
+                      cursore_livello: float, cursore_richiamo: float = 1.0) -> int:
     """Registra l'estrazione e la mette in uso: z nelle righe di forze_squadra
     della stagione (create se mancano, col centrocampo della squadra)."""
     with _connessione() as conn:
@@ -1146,16 +1219,20 @@ def scrivi_estrazione(stagione: int, stagione_base: int, stima_id: int | None, t
             [{"q": q, "s": stagione, "za": za, "zd": zd, "e": eid, "c": centro.get(q, 0.0)}
              for q, (za, zd) in z.items()])
         conn.execute(text(
-            "INSERT INTO deriva_stagioni (stagione, estrazione_id, cursore, z_livello, cursore_livello, aggiornata) "
-            "VALUES (:s, :e, :k, :zl, :kl, CURRENT_TIMESTAMP) ON CONFLICT (stagione) DO UPDATE SET "
+            "INSERT INTO deriva_stagioni (stagione, estrazione_id, cursore, z_livello, cursore_livello, "
+            "cursore_richiamo, aggiornata) "
+            "VALUES (:s, :e, :k, :zl, :kl, :kr, CURRENT_TIMESTAMP) ON CONFLICT (stagione) DO UPDATE SET "
             "estrazione_id = excluded.estrazione_id, cursore = excluded.cursore, z_livello = excluded.z_livello, "
-            "cursore_livello = excluded.cursore_livello, aggiornata = CURRENT_TIMESTAMP"),
-            {"s": stagione, "e": eid, "k": cursore, "zl": z_livello, "kl": cursore_livello})
+            "cursore_livello = excluded.cursore_livello, cursore_richiamo = excluded.cursore_richiamo, "
+            "aggiornata = CURRENT_TIMESTAMP"),
+            {"s": stagione, "e": eid, "k": cursore, "zl": z_livello, "kl": cursore_livello, "kr": cursore_richiamo})
         return eid
 
 
-def imposta_cursore_deriva(stagione: int, cursore: float | None = None, cursore_livello: float | None = None) -> bool:
-    campi = {k: v for k, v in (("cursore", cursore), ("cursore_livello", cursore_livello)) if v is not None}
+def imposta_cursore_deriva(stagione: int, cursore: float | None = None, cursore_livello: float | None = None,
+                           cursore_richiamo: float | None = None) -> bool:
+    campi = {k: v for k, v in (("cursore", cursore), ("cursore_livello", cursore_livello),
+                               ("cursore_richiamo", cursore_richiamo)) if v is not None}
     if not campi:
         return False
     sets = ", ".join(f"{k} = :{k}" for k in campi)

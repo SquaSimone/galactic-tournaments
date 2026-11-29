@@ -54,7 +54,24 @@ from src.simulazione.dinamico import forma_rotazione
 from src.simulazione.motore import P_RIGORI_CASA, SOGLIA_BORDO
 from src.simulazione.persistenza import distribuzione_corrente, stima_da_record
 
-VERSIONE_PROTOCOLLO = "preregistrazione-s13-1"
+# Versioni del protocollo. s13-1 (congelamenti di S13 e S14): la deriva della
+# predittiva è la passeggiata casuale su att e dif, e resta così per sempre.
+# s15-1 (congelamenti dalla S15): la stessa deriva del simulatore,
+# servizio.passo_assi (richiamo e σ per asse, spec 10.17bis), con i parametri
+# scritti nel congelamento.
+PROTOCOLLO_S13 = "preregistrazione-s13-1"
+VERSIONE_PROTOCOLLO = "preregistrazione-s15-1"
+PROTOCOLLI = (PROTOCOLLO_S13, VERSIONE_PROTOCOLLO)
+
+
+def passo_deriva(cong: dict, att_b: np.ndarray, dif_b: np.ndarray, z: np.ndarray):
+    """Forze della stagione T dalla base, con il dado z (2, K) centrato."""
+    dv = cong["deriva"]
+    if cong["protocollo"] == PROTOCOLLO_S13:
+        sig = dv["sigma_componente"]
+        return att_b + sig * z[0], dif_b + sig * z[1]
+    return servizio.passo_assi(att_b, dif_b, z[0], z[1], 1.0, dv["cursore_richiamo"],
+                               dv["sigma_forza"], dv["sigma_stile"])
 R_PREDEFINITO = 1000                # estrazioni dei parametri
 STAGIONI_PER_ESTRAZIONE = 2         # stagioni simulate per estrazione (2000 in tutto)
 ATTENUAZIONE = 0.7                  # alternativa di potenza: 2-0 e 3-1 al 70% della stima
@@ -136,7 +153,8 @@ def congela(stagione: int, r: int = R_PREDEFINITO, seme: int = SEME_PREDEFINITO)
                           "r_supplementari": d["supplementari"]["r"],
                           "kappa_tie": d["supplementari"]["kappa_tie"]},
         "cursori": CURSORI,
-        "deriva": {"s": stima.penalita.s, "phi": stima.phi, "sigma_componente": servizio.sigma_deriva(stima)},
+        "deriva": {"s": stima.penalita.s, "phi": stima.phi, "sigma_componente": servizio.sigma_deriva(stima),
+                   **_assi(stima, int(rec["id"]))},
         "livello": lv,
         "motore": {"versione_forma": VERSIONE_FORMA, "versione_parser": VERSIONE_PARSER,
                    "soglia_bordo": SOGLIA_BORDO, "p_rigori_casa": P_RIGORI_CASA, "supporto": Y},
@@ -145,11 +163,17 @@ def congela(stagione: int, r: int = R_PREDEFINITO, seme: int = SEME_PREDEFINITO)
     }
 
 
+def _assi(stima, stima_id: int) -> dict:
+    ax = servizio.RisolutoreForze(stima, stima_id, {}, {}).assi
+    return {"rho": ax["rho"], "sigma_forza": ax["sigma_forza"], "sigma_stile": ax["sigma_stile"],
+            "cursore_richiamo": servizio.CURSORE_RICHIAMO_NEUTRO, "funzione": "servizio.passo_assi"}
+
+
 def carica_congelamento(path: Path) -> tuple[dict, dict]:
     """Congelamento e record della stima congelata, verificato byte per byte."""
     cong = json.loads(Path(path).read_text(encoding="utf-8"))
-    if cong.get("protocollo") != VERSIONE_PROTOCOLLO:
-        raise SystemExit(f"protocollo {cong.get('protocollo')!r}, atteso {VERSIONE_PROTOCOLLO!r}")
+    if cong.get("protocollo") not in PROTOCOLLI:
+        raise SystemExit(f"protocollo {cong.get('protocollo')!r}, attesi {PROTOCOLLI!r}")
     rec = db.leggi_stima(cong["stima_id"])
     if rec is None or impronta_stima(rec) != cong["stima_impronta"]:
         raise SystemExit("la stima congelata non c'è più o è cambiata: valutazione non valida")
@@ -264,7 +288,6 @@ def predittiva(cal: Calendario, cong: dict, rec: dict, r: int | None = None, sem
         attenua[a, b] = ATTENUAZIONE
     r_et, kappa = d["supplementari"]["r"], d["supplementari"]["kappa_tie"]
     lv = cong["livello"]
-    sig = cong["deriva"]["sigma_componente"]
     r = r or cong["estrazioni"]
     rng = np.random.Generator(np.random.PCG64(seme if seme is not None else cong["seme"]))
     base = cong["stagione_base"]
@@ -304,7 +327,7 @@ def predittiva(cal: Calendario, cong: dict, rec: dict, r: int | None = None, sem
     for j in range(r):
         mu_b, att_b, dif_b, sc = _forze_da_theta(stima, thetas[j], base)
         z = _z_centrata(rng, K)
-        att_t, dif_t = att_b + sig * z[0], dif_b + sig * z[1]
+        att_t, dif_t = passo_deriva(cong, att_b, dif_b, z)
         mu_t = lv["mu_medio"] + lv["rho"] * (mu_b - lv["mu_medio"]) + lv["sigma"] * rng.standard_normal()
         lc, lt = medie(mu_t, att_t, dif_t, sc)
         TM = _tabelle(modello, lc, lt, ctx)
@@ -563,7 +586,7 @@ def report(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alterna
     righe["supplementari"]["attesi_con_eta_0"] = float(pred["q_et0"].sum())
     righe["supplementari"]["z_atteso_senza_eta"] = float((pred["q_et0"].sum() - pred["q_et"].sum()) / se_et)
     oss_xy = (x, y) if cal.osservate else None
-    out = {"protocollo": VERSIONE_PROTOCOLLO, "stagione": cong["stagione"], "stima_id": cong["stima_id"],
+    out = {"protocollo": cong["protocollo"], "stagione": cong["stagione"], "stima_id": cong["stima_id"],
            "partite": len(P), "partite_90_noto": int(valuta.sum()), "ritorni_esclusi": cal.escluse,
            "eliminazioni": int(pred["ko"].sum()),
            "fase1_champions": int(pred["rot"].sum()), "estrazioni": pred["r"], "stagioni_simulate": len(sim),

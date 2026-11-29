@@ -73,15 +73,24 @@ def test_ogni_endpoint_del_pannello_lascia_partite_identiche(mondo):
 
 # ── Deriva ───────────────────────────────────────────────────────────────────
 
+def _passo(ris, att, dif, za, zd, k=1.0, k_r=1.0):
+    """Il passo della deriva sugli assi con le σ del risolutore (spec 10.17)."""
+    ax = ris.assi
+    return servizio.passo_assi(att, dif, za, zd, k, k_r, ax["sigma_forza"], ax["sigma_stile"])
+
+
 def test_stagione_futura_senza_estrazione_dichiara_deriva_nulla(mondo):
     f12, f13 = _forze(12), _forze(13)
-    assert all(f13[q]["att"] == f12[q]["att"] and f13[q]["provenienza"] == "precedente" for q in f12)
+    rho = servizio.RHO_RICHIAMO                        # valore atteso: solo il richiamo verso il centro
+    assert all(f13[q]["att"] == pytest.approx(rho * f12[q]["att"], abs=1e-12)
+               and f13[q]["dif"] == pytest.approx(rho * f12[q]["dif"], abs=1e-12)
+               and f13[q]["provenienza"] == "precedente" for q in f12)
     info = P.leggi_forze_stagione(13)
     assert info["tipo"] == "non creata" and info["creabile"]
-    assert "deriva nulla" in info["forze_motore"]["nota"]
+    assert "nessuna estrazione" in info["forze_motore"]["nota"] and "richiamate" in info["forze_motore"]["nota"]
     # il motore dichiara lo stesso nella risposta
     out = main.simula_stagione(main.SimulaStagioneRequest(stagione=13, max_turni=1, anteprima=True))
-    assert out["forze"]["estrazione"] is None and "deriva nulla" in out["forze"]["nota"]
+    assert out["forze"]["estrazione"] is None and "nessuna estrazione" in out["forze"]["nota"]
 
 
 def test_estrazione_salvata_e_stabile(mondo):
@@ -94,8 +103,8 @@ def test_estrazione_salvata_e_stabile(mondo):
     assert sig == pytest.approx(0.03 * math.sqrt(ris.stima.phi))
     for q, x in a.items():
         assert x["provenienza"] == "estratta"
-        assert x["att"] == pytest.approx(f12[q]["att"] + sig * x["z_att"], abs=1e-12)
-        assert x["dif"] == pytest.approx(f12[q]["dif"] + sig * x["z_dif"], abs=1e-12)
+        att, dif = _passo(ris, f12[q]["att"], f12[q]["dif"], x["z_att"], x["z_dif"])
+        assert x["att"] == pytest.approx(att, abs=1e-12) and x["dif"] == pytest.approx(dif, abs=1e-12)
     za = np.array([x["z_att"] for x in a.values()])
     assert abs(za.sum()) < 1e-9                       # centrato: la somma resta zero
     # riproducibile dal registro: seme e tentativo rifanno la stessa estrazione
@@ -109,13 +118,25 @@ def test_estrazione_salvata_e_stabile(mondo):
 def test_cursore_riscala_la_stessa_estrazione(mondo):
     _crea(13)
     f12, f1 = _forze(12), _forze(13)
+    rho = servizio.RHO_RICHIAMO
     for k in (0.0, 2.0, 3.0):
         P.cambia_cursore_deriva(P.CursoreDerivaRequest(stagione=13, cursore=k))
         fk = _forze(13)
-        for q in f12:
-            assert fk[q]["att"] - f12[q]["att"] == pytest.approx(k * (f1[q]["att"] - f12[q]["att"]), abs=1e-12)
+        for q in f12:   # il richiamo non dipende da k: k riscala solo il dado
+            assert fk[q]["att"] - rho * f12[q]["att"] == pytest.approx(k * (f1[q]["att"] - rho * f12[q]["att"]),
+                                                                        abs=1e-12)
     for k in (-0.1, 3.01, float("nan")):
         _409(P.cambia_cursore_deriva, P.CursoreDerivaRequest(stagione=13, cursore=k))
+    # cursore del richiamo: 0 = nessun richiamo (la passeggiata casuale di prima), fuori da [0, 1] rifiutato
+    P.cambia_cursore_deriva(P.CursoreDerivaRequest(stagione=13, cursore=1.0, cursore_richiamo=0.0))
+    f0 = _forze(13)
+    ris = servizio.RisolutoreForze.da_db()
+    for q in f12:
+        att, dif = _passo(ris, f12[q]["att"], f12[q]["dif"], f0[q]["z_att"], f0[q]["z_dif"], 1.0, 0.0)
+        assert f0[q]["att"] == pytest.approx(att, abs=1e-12) and f0[q]["dif"] == pytest.approx(dif, abs=1e-12)
+    assert P.leggi_forze_stagione(13)["deriva"]["richiamo"]["rho"] == 1.0
+    for kr in (-0.1, 1.01, float("nan")):
+        _409(P.cambia_cursore_deriva, P.CursoreDerivaRequest(stagione=13, cursore_richiamo=kr))
 
 
 def test_nuova_estrazione_su_richiesta_e_registro(mondo):
@@ -143,16 +164,18 @@ def test_precedenze_e_catena(mondo):
     13 (stesso dado, base nuova), uno nella 13 passa alla 14."""
     _crea(13)
     _crea(14)
-    sig = servizio.RisolutoreForze.da_db().sigma
-    f13, f14 = _forze(13), _forze(14)
+    ris = servizio.RisolutoreForze.da_db()
+    f12, f13, f14 = _forze(12), _forze(13), _forze(14)
     P.imposta_forza_manuale(P.ManualeRequest(squadra_id=PULLSAR, stagione=12, att=1.0))
     assert _forze(12)[PULLSAR]["provenienza"] == "manuale"
     g13 = _forze(13)
     assert g13[PULLSAR]["z_att"] == f13[PULLSAR]["z_att"]
-    assert g13[PULLSAR]["att"] == pytest.approx(1.0 + sig * f13[PULLSAR]["z_att"], abs=1e-12)
+    att, _ = _passo(ris, 1.0, f12[PULLSAR]["dif"], f13[PULLSAR]["z_att"], f13[PULLSAR]["z_dif"])
+    assert g13[PULLSAR]["att"] == pytest.approx(att, abs=1e-12)
     P.imposta_forza_manuale(P.ManualeRequest(squadra_id=PULLSAR, stagione=13, att=2.0))
     assert _forze(13)[PULLSAR]["provenienza"] == "manuale"
-    assert _forze(14)[PULLSAR]["att"] == pytest.approx(2.0 + sig * f14[PULLSAR]["z_att"], abs=1e-12)
+    att, _ = _passo(ris, 2.0, _forze(13)[PULLSAR]["dif"], f14[PULLSAR]["z_att"], f14[PULLSAR]["z_dif"])
+    assert _forze(14)[PULLSAR]["att"] == pytest.approx(att, abs=1e-12)
     # null cancella il manuale (torna estratta); dif non toccato
     P.imposta_forza_manuale(P.ManualeRequest(squadra_id=PULLSAR, stagione=13, att=None))
     assert _forze(13)[PULLSAR]["provenienza"] == "estratta"

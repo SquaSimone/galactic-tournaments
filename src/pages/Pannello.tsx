@@ -18,7 +18,10 @@ type Squadra = {
 };
 type Forze = {
   stagione: number; tipo: string; squadre: Squadra[];
-  deriva: { cursore: number | null; estrazione: { tentativo: number; cursore_livello: number } | null } | null;
+  deriva: {
+    cursore: number | null; estrazione: { tentativo: number; cursore_livello: number } | null;
+    richiamo?: { cursore: number };
+  } | null;
   livello: { mu: number; gol_attesi: number; cursore?: number | null };
   partite_simulate: Record<string, number>;
   propagazione: { stagioni: number[]; messaggio: string };
@@ -29,6 +32,11 @@ type Storia = {
 };
 type Anteprima = {
   stagione: number; operazione: string; tentativo: number; cursore: number; cursore_livello: number;
+  cursore_richiamo: number;
+  richiamo: {
+    rho: number; rho_neutro: number;
+    dispersione_dopo_20: { forza: number; stile: number; forza_oggi: number; stile_oggi: number; forza_senza_richiamo: number };
+  };
   impronta: string; calendario_usato: number;
   gol_attesi: {
     questa_estrazione: number; media: number; mediana: number; intervallo_95: [number, number];
@@ -390,6 +398,7 @@ function NuovaStagione({ stato, nuova, ultimaCreata, dopoScrittura }: {
   const [bersaglio, setBersaglio] = useState<number | null>(nuova);
   const [k, setK] = useState(1);
   const [kl, setKl] = useState(1);
+  const [kr, setKr] = useState(1);   // richiamo verso il centro: 1 neutro, 0 nessuno
   const [ant, setAnt] = useState<Anteprima | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   const [conferma, setConferma] = useState(false);
@@ -408,18 +417,19 @@ function NuovaStagione({ stato, nuova, ultimaCreata, dopoScrittura }: {
       setForzeCreata(f);
       if (f.deriva?.cursore !== null && f.deriva?.cursore !== undefined) setK(f.deriva.cursore);
       if (f.livello.cursore !== null && f.livello.cursore !== undefined) setKl(f.livello.cursore);
+      if (f.deriva?.richiamo) setKr(f.deriva.richiamo.cursore);
     }).catch((e) => setErrore(e.message));
   }, [bersaglio, creata]);
 
   useEffect(() => {
     if (bersaglio === null) return;
     const t = setTimeout(() => {
-      chiama<Anteprima>(`/pannello/anteprima-deriva?stagione=${bersaglio}&cursore=${k}&cursore_livello=${kl}`)
+      chiama<Anteprima>(`/pannello/anteprima-deriva?stagione=${bersaglio}&cursore=${k}&cursore_livello=${kl}&cursore_richiamo=${kr}`)
         .then((a) => { setAnt(a); setErrore(null); })
         .catch((e) => { setAnt(null); setErrore(e.message); });
     }, 250);
     return () => clearTimeout(t);
-  }, [bersaglio, k, kl]);
+  }, [bersaglio, k, kl, kr]);
 
   const esegui = async () => {
     if (!ant || bersaglio === null) return;
@@ -427,7 +437,7 @@ function NuovaStagione({ stato, nuova, ultimaCreata, dopoScrittura }: {
     try {
       const corpo = creata
         ? { stagione: bersaglio, impronta: ant.impronta }
-        : { stagione: bersaglio, cursore: k, cursore_livello: kl, impronta: ant.impronta };
+        : { stagione: bersaglio, cursore: k, cursore_livello: kl, cursore_richiamo: kr, impronta: ant.impronta };
       await chiama(creata ? "/forze/estrai" : "/forze/stagione", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo),
       });
@@ -482,6 +492,23 @@ function NuovaStagione({ stato, nuova, ultimaCreata, dopoScrittura }: {
           `Quanto possono cambiare le squadre da una stagione all'altra. A ${k.toFixed(1)} la forza di una squadra si muove in media di ±${(k * stato.deriva.sigma_componente * Math.SQRT2).toFixed(3)} (1 = quanto si sono mosse nella storia).`)}
         {cursore("Deriva del livello dei gol", kl, setKl,
           "Quanto può cambiare il numero di gol a partita, con ritorno verso la media storica.")}
+        <div>
+          <div className="flex items-baseline justify-between">
+            <label className="text-sm text-slate-200 font-medium">Richiamo verso il centro</label>
+            <span className="font-mono text-cyan-300">{kr.toFixed(2)}{kr === 1 ? " (neutro)" : ""}</span>
+          </div>
+          <input type="range" min={0} max={1} step={0.05} value={kr}
+            disabled={creata} onChange={(e) => setKr(Number(e.target.value))} className="w-full accent-cyan-400" />
+          <div className="flex justify-between text-[11px] text-slate-500"><span>0 nessun richiamo</span><span>1 come scelto</span></div>
+          <div className="text-xs text-slate-400 mt-1">
+            Ogni stagione forza e stile delle squadre tornano un poco verso il centro{ant ? ` (×${ant.richiamo.rho.toFixed(4)})` : ""}:
+            il divario resta stabile invece di crescere senza limite.
+            {ant && (
+              <> Divario dopo 20 stagioni con questi cursori: <span className="font-mono text-cyan-300">{f2(ant.richiamo.dispersione_dopo_20.forza)}</span>
+                {" "}(oggi {f2(ant.richiamo.dispersione_dopo_20.forza_oggi)}, senza richiamo {f2(ant.richiamo.dispersione_dopo_20.forza_senza_richiamo)}).</>
+            )}
+          </div>
+        </div>
       </div>
       {creata && forzeCreata && (
         <div className="text-xs text-slate-400 mb-4">
@@ -538,7 +565,7 @@ function NuovaStagione({ stato, nuova, ultimaCreata, dopoScrittura }: {
               {creata ? `Estrai di nuovo la stagione ${bersaglio}` : `Crea la stagione ${bersaglio}`}
             </h3>
             <ul className="text-sm text-slate-300 list-disc pl-5 space-y-1 mb-4">
-              <li>Si salva il tentativo {ant.tentativo} con deriva {ant.cursore.toFixed(1)} sulle forze e {ant.cursore_livello.toFixed(1)} sul livello.</li>
+              <li>Si salva il tentativo {ant.tentativo} con deriva {ant.cursore.toFixed(1)} sulle forze, {ant.cursore_livello.toFixed(1)} sul livello e richiamo {ant.cursore_richiamo.toFixed(2)}.</li>
               <li>Gol a partita attesi {f2(ant.gol_attesi.questa_estrazione, 2)}, divario {f2(ant.dispersione_forze.questa_estrazione)}.</li>
               {creata && <li>L'estrazione di prima resta nel registro; le stagioni successive partono dalle forze nuove.</li>}
               {ant.manuali_invariate > 0 && <li>{ant.manuali_invariate} squadre con valori a mano restano come sono.</li>}

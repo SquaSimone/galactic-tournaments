@@ -1445,11 +1445,10 @@ log; errore standard di ogni μ_s ≈ 0,025):
 - *Senza estrazione,* il livello è il valore atteso μ̄ + ρ·(μ_{s−1} − μ̄),
   senza innovazione, e la risposta lo dichiara.
 
-**Limite noto: le forze non hanno richiamo.** Le forze sono una
-passeggiata casuale senza ritorno verso la media, quindi su orizzonti lunghi
-la dispersione fra squadre cresce senza limite e il campionato diventa sempre
-più diseguale. È la stessa questione che ha portato al richiamo su μ, lasciata
-aperta per le forze.
+**Limite noto (superato il 29/11/2026, vedi sotto): le forze non hanno
+richiamo.** Le forze erano una passeggiata casuale senza ritorno verso la
+media, quindi su orizzonti lunghi la dispersione fra squadre cresceva senza
+limite e il campionato diventava sempre più diseguale. Numeri di allora:
 
 - Alla scala di Simone conta poco con il cursore a 1. La forza della S12 ha
   deviazione standard 0,529 fra squadre (deviazione standard campionaria,
@@ -1622,3 +1621,119 @@ giornate.
 - `campo = Neutro`; nessuna rotazione, che riguarda solo la fase 1 della
   Champions.
 - Le partite scritte a mano entrano nella stima come le altre.
+
+### 10.17bis Richiamo delle forze: deriva sugli assi forza e stile (29/11/2026)
+
+Riguarda **solo la generazione delle stagioni future** (deriva del pannello e
+motore). La stima non cambia.
+
+**Forma.** Un AR(1) verso il centro, non su att e dif separati ma sugli assi
+naturali forza = att + dif e stile = att − dif:
+
+  forza_s = ρ_eff · forza_{s−1} + k·σ_forza·z_forza
+  stile_s = ρ_eff · stile_{s−1} + k·σ_stile·z_stile
+  ρ_eff = 1 − c·(1 − ρ),  c = cursore del richiamo in [0, 1]
+
+- Perché sugli assi. Attacco e difesa sono molto correlati (correlazione vera
+  +0,976 nella S14, stima 6): la forza varia molto fra le squadre, lo stile
+  poco. Con un AR separato su att e dif e disturbi indipendenti la covarianza
+  decade come ρ^(2t) e la correlazione sparirebbe (+0,42 dopo 100 stagioni
+  simulate, contro +0,98 sugli assi).
+- I dadi salvati restano validi: z_forza = (z_att + z_dif)/√2 e
+  z_stile = (z_att − z_dif)/√2 sono una rotazione ortonormale, con la stessa
+  distribuzione. A c = 0 e σ_stile = σ_forza il passo è esattamente la
+  passeggiata casuale di prima (`servizio.passo_assi`, test).
+
+**Parametri, scelti e non stimati** (come ρ di μ):
+
+- ρ = 0,9976 su entrambi gli assi (`RHO_RICHIAMO`). σ_forza = σ·√2 = 0,0360,
+  la σ della deriva di oggi sull'asse; con ρ = 0,9976 la dispersione
+  stazionaria della forza a cursore 1 è 0,520, quella vera della S14
+  (0,5164: varianza delle stime meno errore standard medio al quadrato).
+- σ_stile = sd vera dello stile · √(1 − ρ²) = 0,0575 · 0,0693 = 0,00398, dalla
+  stima in uso (`RisolutoreForze.assi`, ultima stagione stimata).
+- La σ di oggi messa anche sullo stile lo farebbe esplodere (da 0,058 a 0,187
+  in 20 stagioni): la deriva estraeva att e dif indipendenti, quindi dava allo
+  stile la stessa varianza della forza.
+- Cursore del richiamo: 1 = ρ scelto (neutro), 0 = nessun richiamo; salvato
+  per stagione (`deriva_stagioni.cursore_richiamo`, migration 011). Il
+  cursore di deriva k moltiplica entrambe le σ. Senza estrazione le forze sono
+  il valore atteso, ρ·forza della stagione prima.
+- Le forze scritte a mano sono lo stato della squadra in quella stagione e poi
+  evolvono come le altre: a cursore neutro si riducono di ρ a stagione
+  (×0,953 dopo 20). L'avviso di propagazione del pannello lo dice.
+
+**Persistenza dello stile.** Gli incrementi della stima non possono sceglierla:
+sono lisciati da una penalità che tratta att e dif come indipendenti (rapporto
+stile/forza 0,88 fuori dalla S5, in buona parte imposto dalla penalità).
+Controllo senza penalità (`python -m src.simulazione.persistenza_stile
+--stima 6`), criterio fissato prima di guardare: stime per stagione senza
+penalità fra stagioni, corr(k) = R·ρ^k per k = 1…5 escluse le coppie che
+attraversano S4→S5, intervallo bootstrap per squadre.
+
+- Forza: ρ 0,9958 [0,9905; 1], R 0,93. Il metodo funziona (estremo inferiore
+  sopra 0,9) e l'intervallo contiene il valore scelto 0,9976.
+- Stile: ρ 1,000 [0,788; 1], R 0,23 (lo stile di una sola stagione ha molto
+  rumore). Esito **indeterminato** per la regola fissata.
+- La curva dello stile è quasi piatta: corr(5)/corr(1) ≈ 0,9, mentre con
+  ρ = 0,78 sarebbe circa 0,29.
+- Decide quindi la **testimonianza di Simone**: lo stile di una squadra
+  dipende dalla sua identità, quella del pianeta; resta simile per molte
+  stagioni, può cambiare lentamente, come una tendenza, mai con oscillazioni
+  brusche da una stagione all'altra. Corrisponde allo stile persistente
+  (ρ = 0,9976), non a quello che si rinnova (ρ_stile = 0,7795). I dati sono
+  compatibili, ma da soli non lo dimostrano.
+
+**Effetto** (simulazioni dalla S14 della stima 6, 2000 repliche; la formula
+ρ^(2t)·sd0² + (kσ)²·(1 − ρ^(2t))/(1 − ρ²) coincide entro lo 0,2%):
+
+| Cursore | Stagioni | sd forza | sd stile | corr att–dif | persistenza stile |
+|---|---|---|---|---|---|
+| 1 | 20 | 0,522 | 0,091 | +0,94 | +0,999 |
+| 1 | 100 | 0,522 | 0,082 | +0,95 | +0,999 |
+| 3 | 20 | 0,687 | 0,103 | +0,96 | +0,993 |
+| 3 | 100 | 1,046 | 0,130 | +0,97 | +0,996 |
+
+Senza richiamo, a cursore 1: forza 0,546 dopo 20 stagioni e 0,635 dopo 100.
+Lo stile parte dalla dispersione delle stime puntuali (0,094, con il rumore di
+stima) e scende lentamente verso 0,058.
+
+**Confronto con la storia.** La dispersione vera della forza è scesa da 0,565
+(S1) a 0,516 (S14); l'AR partito dalla S1 resta piatto (circa 0,571). Il calo
+osservato è più ripido: il richiamo ferma la crescita, non spiega lo storico.
+
+**Lavoro futuro, non ora.** La penalità della stima (passeggiata casuale)
+tratta att e dif come indipendenti. Metterla sugli assi forza e stile, con
+scale diverse, è una modifica possibile del modello di stima: va scelta fuori
+campione e pre-registrata.
+
+**Protezione su σ_stile.** Se la dispersione vera dello stile (varianza delle
+stime meno errore standard medio al quadrato) è sotto 0,01 (`SD_STILE_MINIMA`;
+S14: 0,0575), o la varianza vera non è positiva, il calcolo si ferma con un
+errore che lo dice: sotto quella soglia lo stile non si distingue dal rumore di
+stima e σ_stile non ha senso.
+
+**Predittiva dei congelamenti.** Dai congelamenti della S15 (protocollo
+`preregistrazione-s15-1`) la predittiva usa la stessa funzione della deriva del
+simulatore, `servizio.passo_assi`, con ρ, σ_forza, σ_stile e cursore del
+richiamo scritti nel congelamento. I congelamenti `preregistrazione-s13-1` (S13
+e S14) restano con la deriva di allora e i loro report si riproducono uguali.
+
+### 10.20 Migration solo esplicite (29/11/2026)
+
+Come deciso per la 009: nessuna migration si applica all'avvio o al
+ricaricamento del backend. L'app verifica soltanto che lo schema ci sia
+(`db.mancanze_schema`) e, se manca qualcosa, si ferma con l'elenco e il comando:
+
+    python -m src.migrazioni stato
+    python -m src.migrazioni applica --backup <file del backup, meno di 24 ore>
+
+`applica` esegue in ordine i file di `db/migrations` non ancora registrati, ognuno
+nella sua transazione, e li registra in `migrazioni_applicate` (nome, SHA-256,
+data). Un file registrato e poi cambiato è rifiutato: si aggiunge una migration
+nuova. Le migration sono idempotenti. Il DB vero (29/11/2026): schema completo,
+001–011 riapplicate e registrate dopo il backup
+`galactic_tournaments-2026-11-29-prima-del-registro-migrazioni.dump`. La creazione
+a runtime resta solo per i DB di prova dei test, che la chiedono esplicitamente
+(`db.CREA_SCHEMA_RUNTIME`). Un test fallisce se l'app esegue DDL su uno schema
+incompleto; un altro costruisce un DB nuovo con il comando.

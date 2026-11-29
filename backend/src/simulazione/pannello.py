@@ -40,6 +40,7 @@ class CreaStagioneRequest(BaseModel):
     stagione: int
     cursore: float = servizio.CURSORE_DERIVA_NEUTRO
     cursore_livello: float = servizio.CURSORE_DERIVA_NEUTRO
+    cursore_richiamo: float = servizio.CURSORE_RICHIAMO_NEUTRO
     impronta: Optional[str] = None     # dall'anteprima: si scrive esattamente ciò che si è visto
 
 
@@ -52,6 +53,7 @@ class CursoreDerivaRequest(BaseModel):
     stagione: int
     cursore: Optional[float] = None            # forze
     cursore_livello: Optional[float] = None    # livello dei gol
+    cursore_richiamo: Optional[float] = None   # richiamo delle forze verso il centro, in [0, 1]
 
 
 class ManualeRequest(BaseModel):
@@ -88,6 +90,32 @@ def _controlla_cursore(k: float) -> float:
     if not (math.isfinite(k) and 0.0 <= k <= servizio.CURSORE_DERIVA_MAX):
         _errore(f"il cursore di deriva sta fra 0 e {servizio.CURSORE_DERIVA_MAX:g} (neutro 1 = ampiezza stimata)")
     return float(k)
+
+
+def _controlla_richiamo(k_r: float) -> float:
+    if not (math.isfinite(k_r) and 0.0 <= k_r <= 1.0):
+        _errore("il cursore del richiamo sta fra 0 (nessun richiamo) e 1 (neutro)")
+    return float(k_r)
+
+
+def _richiamo(ris: servizio.RisolutoreForze, base: dict, k: float, k_r: float) -> dict:
+    """Deriva sugli assi e dispersione attesa dopo 20 stagioni generate con
+    questi cursori, partendo dalle forze di `base`."""
+    ax = ris.assi
+    att = np.array(list(base["att"].values()))
+    dif = np.array([base["dif"][q] for q in base["att"]])
+    sd_f, sd_s = float((att + dif).std(ddof=1)), float((att - dif).std(ddof=1))
+    return {
+        "cursore": k_r, "neutro": servizio.CURSORE_RICHIAMO_NEUTRO, "rho": servizio.rho_effettivo(k_r),
+        "rho_neutro": ax["rho"], "sigma_forza": ax["sigma_forza"], "sigma_stile": ax["sigma_stile"],
+        "dispersione_dopo_20": {
+            "forza": servizio.dispersione_attesa(sd_f, ax["sigma_forza"], k, k_r, 20),
+            "stile": servizio.dispersione_attesa(sd_s, ax["sigma_stile"], k, k_r, 20),
+            "forza_oggi": sd_f, "stile_oggi": sd_s,
+            "forza_senza_richiamo": servizio.dispersione_attesa(sd_f, ax["sigma_forza"], k, 0.0, 20)},
+        "spiegazione": ("ogni stagione generata richiama forza (att + dif) e stile (att − dif) verso il centro di "
+                        "un fattore ρ e aggiunge il dado; 1 = ρ scelto, 0 = nessun richiamo (la dispersione cresce)"),
+    }
 
 
 def _blocco_simulate(stagione: int, azione: str) -> None:
@@ -133,9 +161,12 @@ def _propagazione(ris: servizio.RisolutoreForze, stagione: int) -> dict:
     prima = (f"La stagione {stagione} è stimata: le sue partite sono scritte a mano e non cambiano. "
              if stagione <= ris.ultima_stimata else "")
     dove = (", ".join(str(x) for x in stagioni) if stagioni else "nessuna stagione futura è ancora creata")
+    r20 = servizio.RHO_RICHIAMO ** 20
     return {"stagioni": stagioni, "messaggio": (
         f"{prima}La modifica si propaga alle stagioni successive, che partono dalla forza effettiva di questa: "
-        f"{dove}; e a quelle che creerai dopo.")}
+        f"{dove}; e a quelle che creerai dopo. Con il richiamo verso il centro il valore scritto a mano è lo "
+        f"stato della squadra in questa stagione e poi evolve come gli altri: a cursore neutro si riduce di "
+        f"{servizio.RHO_RICHIAMO} a stagione (×{r20:.3f} dopo 20 stagioni), più la deriva.")}
 
 
 @router.get("/api/forze")
@@ -182,8 +213,11 @@ def leggi_forze_stagione(stagione: int):
         "deriva": None if not futura else {
             "cursore": k, "neutro": servizio.CURSORE_DERIVA_NEUTRO, "massimo": servizio.CURSORE_DERIVA_MAX,
             "sigma_componente": ris.sigma,
-            "movimento_forza_stagione": None if k is None else k * ris.sigma * math.sqrt(2),
+            "movimento_forza_stagione": None if k is None else k * ris.assi["sigma_forza"],
             "estrazione": r["deriva"],
+            "richiamo": _richiamo(ris, r, servizio.CURSORE_DERIVA_NEUTRO if k is None else k,
+                                  servizio.CURSORE_RICHIAMO_NEUTRO if d is None
+                                  else float(d.get("cursore_richiamo", servizio.CURSORE_RICHIAMO_NEUTRO))),
         },
         "forze_motore": ris.descrizione(stagione),
         "partite_simulate": db.partite_simulate_da(stagione),
@@ -192,13 +226,14 @@ def leggi_forze_stagione(stagione: int):
     }
 
 
-def _estrai_e_scrivi(ris: servizio.RisolutoreForze, stagione: int, cursore: float, cursore_livello: float) -> int:
+def _estrai_e_scrivi(ris: servizio.RisolutoreForze, stagione: int, cursore: float, cursore_livello: float,
+                     cursore_richiamo: float) -> int:
     base = ris.risolvi(stagione - 1)
     tentativo = db.prossimo_tentativo_deriva(stagione)
     z = servizio.estrai_z(servizio.SEME_PREDEFINITO, stagione, tentativo, base["att"].keys())
     z_l = servizio.estrai_livello(servizio.SEME_PREDEFINITO, stagione, tentativo)
     return db.scrivi_estrazione(stagione, stagione - 1, ris.stima_id, tentativo, servizio.SEME_PREDEFINITO,
-                                ris.sigma, cursore, z, z_l, cursore_livello)
+                                ris.sigma, cursore, z, z_l, cursore_livello, cursore_richiamo)
 
 
 @router.post("/api/forze/stagione")
@@ -207,9 +242,10 @@ def crea_stagione(req: CreaStagioneRequest):
     _visibile(req.stagione)
     k = _controlla_cursore(req.cursore)
     k_l = _controlla_cursore(req.cursore_livello)
+    k_r = _controlla_richiamo(req.cursore_richiamo)
     with db.transazione():
         ris = _risolutore()
-        if req.impronta is not None and req.impronta != _anteprima(ris, req.stagione, k, k_l)["impronta"]:
+        if req.impronta is not None and req.impronta != _anteprima(ris, req.stagione, k, k_l, k_r)["impronta"]:
             _errore("lo stato è cambiato dopo l'anteprima: rifai l'anteprima e conferma quella nuova")
         if req.stagione <= ris.ultima_stimata:
             _errore(f"la stagione {req.stagione} è stimata: le sue forze vengono dalla stima, non dalla deriva")
@@ -218,7 +254,7 @@ def crea_stagione(req: CreaStagioneRequest):
         if not _creata(ris, req.stagione - 1):
             _errore(f"crea prima la stagione {req.stagione - 1}: ogni stagione parte dalla precedente")
         _blocco_simulate(req.stagione, f"creare le forze della stagione {req.stagione}")
-        eid = _estrai_e_scrivi(ris, req.stagione, k, k_l)
+        eid = _estrai_e_scrivi(ris, req.stagione, k, k_l, k_r)
     return {"stagione": req.stagione, "estrazione_id": eid, **leggi_forze_stagione(req.stagione)}
 
 
@@ -232,11 +268,12 @@ def estrai_di_nuovo(req: EstraiRequest):
         d = ris.deriva.get(req.stagione)
         if d is None:
             _errore(f"la stagione {req.stagione} non ha un'estrazione: creala prima")
+        k_r = float(d.get("cursore_richiamo", servizio.CURSORE_RICHIAMO_NEUTRO))
         if req.impronta is not None and req.impronta != _anteprima(
-                ris, req.stagione, float(d["cursore"]), float(d["cursore_livello"]))["impronta"]:
+                ris, req.stagione, float(d["cursore"]), float(d["cursore_livello"]), k_r)["impronta"]:
             _errore("lo stato è cambiato dopo l'anteprima: rifai l'anteprima e conferma quella nuova")
         _blocco_simulate(req.stagione, f"estrarre di nuovo la deriva della stagione {req.stagione}")
-        eid = _estrai_e_scrivi(ris, req.stagione, float(d["cursore"]), float(d["cursore_livello"]))
+        eid = _estrai_e_scrivi(ris, req.stagione, float(d["cursore"]), float(d["cursore_livello"]), k_r)
     return {"stagione": req.stagione, "estrazione_id": eid, **leggi_forze_stagione(req.stagione)}
 
 
@@ -245,18 +282,21 @@ def cambia_cursore_deriva(req: CursoreDerivaRequest):
     """Riscala la stessa estrazione (forze e/o livello dei gol): stesso mondo,
     più o meno mobile."""
     _visibile(req.stagione)
-    if req.cursore is None and req.cursore_livello is None:
-        _errore("indica cursore (forze) e/o cursore_livello (livello dei gol)")
+    if req.cursore is None and req.cursore_livello is None and req.cursore_richiamo is None:
+        _errore("indica cursore (forze), cursore_livello (livello dei gol) e/o cursore_richiamo")
     k = None if req.cursore is None else _controlla_cursore(req.cursore)
     k_l = None if req.cursore_livello is None else _controlla_cursore(req.cursore_livello)
+    k_r = None if req.cursore_richiamo is None else _controlla_richiamo(req.cursore_richiamo)
     with db.transazione():
         ris = _risolutore()
         d = ris.deriva.get(req.stagione)
         if d is None:
             _errore(f"la stagione {req.stagione} non ha un'estrazione: creala prima")
-        if (k is not None and float(d["cursore"]) != k) or (k_l is not None and float(d["cursore_livello"]) != k_l):
+        attuale_r = float(d.get("cursore_richiamo", servizio.CURSORE_RICHIAMO_NEUTRO))
+        if ((k is not None and float(d["cursore"]) != k) or (k_l is not None and float(d["cursore_livello"]) != k_l)
+                or (k_r is not None and attuale_r != k_r)):
             _blocco_simulate(req.stagione, f"cambiare il cursore di deriva della stagione {req.stagione}")
-            db.imposta_cursore_deriva(req.stagione, k, k_l)
+            db.imposta_cursore_deriva(req.stagione, k, k_l, k_r)
     return leggi_forze_stagione(req.stagione)
 
 
@@ -388,7 +428,7 @@ def _gol_medi(ris, cal, att: np.ndarray, dif: np.ndarray, mu: np.ndarray) -> np.
     return (lc + lt).mean(axis=1)
 
 
-def _anteprima(ris, stagione: int, k: float, k_l: float) -> dict:
+def _anteprima(ris, stagione: int, k: float, k_l: float, k_r: float = servizio.CURSORE_RICHIAMO_NEUTRO) -> dict:
     """Che cosa produrrebbe l'estrazione (il prossimo tentativo) con questi
     cursori, senza scrivere niente; più la distribuzione sui dadi possibili."""
     if stagione <= ris.ultima_stimata:
@@ -399,7 +439,9 @@ def _anteprima(ris, stagione: int, k: float, k_l: float) -> dict:
     squadre = list(ris.stima.squadre)
     att_b = np.array([base["att"][q] for q in squadre])
     dif_b = np.array([base["dif"][q] for q in squadre])
-    lv, sig = ris.livello, ris.sigma
+    lv, ax = ris.livello, ris.assi
+    passo = lambda a_, d_, za_, zd_: servizio.passo_assi(a_, d_, za_, zd_, k, k_r,  # noqa: E731
+                                                          ax["sigma_forza"], ax["sigma_stile"])
     mu_atteso = lv["mu_medio"] + lv["rho"] * (base["mu"] - lv["mu_medio"])
     tentativo = db.prossimo_tentativo_deriva(stagione)
     z = servizio.estrai_z(servizio.SEME_PREDEFINITO, stagione, tentativo, squadre)
@@ -408,7 +450,7 @@ def _anteprima(ris, stagione: int, k: float, k_l: float) -> dict:
     zd = np.array([z[q][1] for q in squadre])
     manuali = {q for q in squadre if (ris.righe.get((stagione, q)) or {}).get("att_manuale") is not None
                or (ris.righe.get((stagione, q)) or {}).get("dif_manuale") is not None}
-    att, dif = att_b + k * sig * za, dif_b + k * sig * zd
+    att, dif = passo(att_b, dif_b, za, zd)
     mu = mu_atteso + k_l * lv["sigma"] * z_l
     cal = _calendario(stagione, ris)
     # distribuzione sui dadi possibili (stessi cursori)
@@ -416,17 +458,17 @@ def _anteprima(ris, stagione: int, k: float, k_l: float) -> dict:
     K = len(squadre)
     ZA = rng.standard_normal((ESTRAZIONI_ANTEPRIMA, 2, K))
     ZA = (ZA - ZA.mean(axis=2, keepdims=True)) * math.sqrt(K / (K - 1))
-    A = att_b[None, :] + k * sig * ZA[:, 0, :]
-    D = dif_b[None, :] + k * sig * ZA[:, 1, :]
+    A, D = passo(att_b[None, :], dif_b[None, :], ZA[:, 0, :], ZA[:, 1, :])
     M = mu_atteso + k_l * lv["sigma"] * rng.standard_normal(ESTRAZIONI_ANTEPRIMA)
     gol_dadi = _gol_medi(ris, cal, A, D, M)
     sd_dadi = (A + D).std(axis=1, ddof=1)
     gol_questo = float(_gol_medi(ris, cal, att[None, :], dif[None, :], np.array([mu]))[0])
     reg = RegistroSquadre.da_file()
-    mosse = sorted(((float(k * sig * (za[i] + zd[i])), q) for i, q in enumerate(squadre) if q not in manuali),
+    mosse = sorted(((float((att[i] + dif[i]) - (att_b[i] + dif_b[i])), q) for i, q in enumerate(squadre)
+                    if q not in manuali),
                    key=lambda x: -abs(x[0]))[:5]
     impronta = hashlib.sha256(json.dumps({
-        "stima": ris.stima_id, "stagione": stagione, "tentativo": tentativo, "k": k, "k_l": k_l,
+        "stima": ris.stima_id, "stagione": stagione, "tentativo": tentativo, "k": k, "k_l": k_l, "k_r": k_r,
         "base": [round(v, 12) for v in np.r_[att_b, dif_b, [base["mu"]]].tolist()],
         "manuali": sorted(manuali)}, sort_keys=True).encode()).hexdigest()
     # riferimento: gol al 90' osservati nella stagione prima (partite scritte a mano, 90' noto)
@@ -435,7 +477,8 @@ def _anteprima(ris, stagione: int, k: float, k_l: float) -> dict:
     gol_osservati = float(np.mean([a + b for a, b in novanta])) if novanta else None
     return {
         "stagione": stagione, "operazione": "estrai di nuovo" if stagione in ris.deriva else "crea",
-        "tentativo": tentativo, "cursore": k, "cursore_livello": k_l, "impronta": impronta,
+        "tentativo": tentativo, "cursore": k, "cursore_livello": k_l, "cursore_richiamo": k_r,
+        "richiamo": _richiamo(ris, base, k, k_r), "impronta": impronta,
         "calendario_usato": int(cal[0]),
         "gol_attesi": {"questa_estrazione": gol_questo, "media": float(gol_dadi.mean()),
                        "mediana": float(np.median(gol_dadi)),
@@ -457,13 +500,15 @@ def _anteprima(ris, stagione: int, k: float, k_l: float) -> dict:
 
 @router.get("/api/pannello/anteprima-deriva")
 def anteprima_deriva(stagione: int, cursore: float = servizio.CURSORE_DERIVA_NEUTRO,
-                     cursore_livello: float = servizio.CURSORE_DERIVA_NEUTRO):
+                     cursore_livello: float = servizio.CURSORE_DERIVA_NEUTRO,
+                     cursore_richiamo: float = servizio.CURSORE_RICHIAMO_NEUTRO):
     """Anteprima di «estrai» / «estrai di nuovo» con questi cursori: le forze
     che risulterebbero (le 5 che si muovono di più), i gol attesi con
     intervallo, la dispersione attesa. Si conferma passando l'impronta."""
     _visibile(stagione)
     ris = _risolutore()
-    return _anteprima(ris, stagione, _controlla_cursore(cursore), _controlla_cursore(cursore_livello))
+    return _anteprima(ris, stagione, _controlla_cursore(cursore), _controlla_cursore(cursore_livello),
+                      _controlla_richiamo(cursore_richiamo))
 
 
 # ── Pannello, fase 2: frequenze dei punteggi ai cursori ──────────────────────

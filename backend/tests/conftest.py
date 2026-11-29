@@ -7,6 +7,11 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
 import src.db as db
+
+# I DB di prova dei test (SQLite in memoria, schemi temporanei di Postgres) si
+# costruiscono a runtime: lo chiede esplicitamente la suite. L'app invece non
+# applica mai migration da sola (src.migrazioni, test_migrazioni).
+db.CREA_SCHEMA_RUNTIME = True
 from src.simulazione.congiunta import STRUTTURA_SCELTA, Contesto, FedeltaPiena, osservazioni, stima_forma, stima_supplementari
 from src.simulazione.dinamico import C_ROTAZIONE, FORMA_ROTAZIONE, PENALITA_SCELTA, ROTTURE_FORMATO, stima_dinamica
 from src.simulazione.persistenza import record_stima, righe_forze

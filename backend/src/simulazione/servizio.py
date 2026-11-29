@@ -34,6 +34,63 @@ CURSORE_DERIVA_MAX = 3.0
 # Livello dei gol (spec 10.17): ritorno verso la media storica. ρ è scelto per
 # come si comporta estrapolando, non stimato (con 12 stagioni se(ρ) ≈ 0,23).
 RHO_LIVELLO = 0.6
+# Richiamo delle forze verso il centro (spec 10.17, 29/11/2026): la deriva
+# delle stagioni generate è un AR(1) sugli assi forza = att + dif e stile =
+# att − dif, con la stessa persistenza ρ su entrambi. ρ è scelto, non stimato
+# (come per μ): la dispersione stazionaria della forza a cursore 1 è quella
+# vera dell'ultima stagione stimata (S14, stima 6: ρ = 0,9976). σ_forza è la
+# σ della deriva di oggi sull'asse (σ·√2); σ_stile = sd vera dello stile ·
+# √(1 − ρ²): lo stile è persistente (analisi senza penalità indeterminata,
+# decide la testimonianza di Simone). Il cursore del richiamo va da 0 (ρ = 1,
+# nessun richiamo) a 1 (neutro, ρ scelto).
+RHO_RICHIAMO = 0.9976
+CURSORE_RICHIAMO_NEUTRO = 1.0
+# Sotto questa deviazione standard vera dello stile (S14: 0,0575) lo stile non
+# si distingue dal rumore di stima e σ_stile non ha senso: il calcolo si ferma.
+SD_STILE_MINIMA = 0.01
+
+
+def rho_effettivo(cursore_richiamo: float) -> float:
+    """ρ in uso: 1 − c·(1 − ρ). c = 1 → ρ scelto; c = 0 → 1 (passeggiata casuale)."""
+    return 1.0 - float(cursore_richiamo) * (1.0 - RHO_RICHIAMO)
+
+
+def passo_assi(att, dif, za, zd, k: float, k_r: float, sigma_forza: float, sigma_stile: float):
+    """Un passo della deriva sugli assi. I dadi salvati (z_att, z_dif) si
+    combinano come z_forza = (z_att + z_dif)/√2 e z_stile = (z_att − z_dif)/√2,
+    una rotazione ortonormale: la loro distribuzione non cambia.
+    Ritorna (att, dif). Funziona su scalari e su array."""
+    r = rho_effettivo(k_r)
+    forza = r * (att + dif) + k * sigma_forza * (za + zd) / math.sqrt(2)
+    stile = r * (att - dif) + k * sigma_stile * (za - zd) / math.sqrt(2)
+    return (forza + stile) / 2, (forza - stile) / 2
+
+
+def dispersione_attesa(sd0: float, sigma_asse: float, k: float, k_r: float, t: int) -> float:
+    """Deviazione standard attesa fra squadre su un asse dopo t stagioni generate:
+    ρ^(2t)·sd0² + (kσ)²·(1 − ρ^(2t))/(1 − ρ²); con ρ = 1, sd0² + t·(kσ)²."""
+    r = rho_effettivo(k_r)
+    v = (k * sigma_asse) ** 2
+    if r >= 1.0:
+        return math.sqrt(sd0 ** 2 + t * v)
+    return math.sqrt(r ** (2 * t) * sd0 ** 2 + v * (1 - r ** (2 * t)) / (1 - r ** 2))
+
+
+def sd_vere_assi(stima: StimaDinamica, stagione: int) -> tuple[float, float]:
+    """Dispersione fra squadre delle forze vere su forza e stile in una stagione
+    stimata: varianza campionaria delle stime meno l'errore standard medio al
+    quadrato (covarianza di Laplace)."""
+    i = stima.stagioni.index(stagione)
+    C, L = np.asarray(stima.cov), stima.layout
+    a, d = np.asarray(stima.att[i]), np.asarray(stima.dif[i])
+    out = []
+    for seg in (1.0, -1.0):
+        se2 = []
+        for j in range(len(stima.squadre)):
+            ia, idf = L.att(i, j), L.dif(i, j)
+            se2.append(C[ia, ia] + C[idf, idf] + 2 * seg * C[ia, idf])
+        out.append(math.sqrt(max(float(np.var(a + seg * d, ddof=1)) - float(np.mean(se2)), 0.0)))
+    return out[0], out[1]
 
 
 class SimulazioneNonPossibile(ValueError):
@@ -148,6 +205,22 @@ class RisolutoreForze:
         return sigma_deriva(self.stima)
 
     @property
+    def assi(self) -> dict:
+        """Deriva sugli assi: ρ, σ_forza, σ_stile e le dispersioni vere dell'ultima stagione stimata."""
+        if "_assi" not in self._cache:
+            sd_f, sd_s = sd_vere_assi(self.stima, self.ultima_stimata)
+            if not sd_s >= SD_STILE_MINIMA:
+                raise SimulazioneNonPossibile(
+                    f"dispersione vera dello stile nella stagione {self.ultima_stimata} pari a {sd_s:.4f} "
+                    f"(varianza stimata meno errore standard medio al quadrato), sotto la soglia "
+                    f"{SD_STILE_MINIMA}: σ_stile della deriva non si può ricavare. Controlla la stima.")
+            self._cache["_assi"] = {
+                "rho": RHO_RICHIAMO, "sigma_forza": self.sigma * math.sqrt(2),
+                "sigma_stile": sd_s * math.sqrt(1 - RHO_RICHIAMO ** 2),
+                "sd_vera_forza": sd_f, "sd_vera_stile": sd_s, "stagione_riferimento": self.ultima_stimata}
+        return self._cache["_assi"]
+
+    @property
     def livello(self) -> dict:
         if "_livello" not in self._cache:
             self._cache["_livello"] = parametri_livello(self.stima)
@@ -173,12 +246,14 @@ class RisolutoreForze:
             prec = self.risolvi(stagione - 1)
             d = self.deriva.get(stagione)
             k = float(d["cursore"]) if d else 0.0
+            k_r = float(d.get("cursore_richiamo", CURSORE_RICHIAMO_NEUTRO)) if d else CURSORE_RICHIAMO_NEUTRO
+            ax = self.assi
             att, dif, prov = {}, {}, {}
             for q in prec["att"]:
                 r = self.righe.get((stagione, q)) or {}
                 za, zd = (r.get("z_att") or 0.0, r.get("z_dif") or 0.0) if d else (0.0, 0.0)
-                att[q] = prec["att"][q] + k * self.sigma * za
-                dif[q] = prec["dif"][q] + k * self.sigma * zd
+                att[q], dif[q] = passo_assi(prec["att"][q], prec["dif"][q], za, zd, k, k_r,
+                                            ax["sigma_forza"], ax["sigma_stile"])
                 prov[q] = "estratta" if d else "precedente"
             # livello: ritorno verso la media, μ_s = μ̄ + ρ(μ_{s−1} − μ̄) + k_l·σ_μ·z_l
             lv = self.livello
@@ -186,7 +261,8 @@ class RisolutoreForze:
             z_l = float(d["z_livello"]) if d else 0.0
             mu = lv["mu_medio"] + lv["rho"] * (prec["mu"] - lv["mu_medio"]) + k_l * lv["sigma"] * z_l
             deriva = ({"estrazione_id": d["estrazione_id"], "tentativo": d["tentativo"], "cursore": k,
-                       "cursore_livello": k_l, "z_livello": z_l, "stagione_base": stagione - 1} if d else None)
+                       "cursore_livello": k_l, "z_livello": z_l, "cursore_richiamo": k_r,
+                       "rho": rho_effettivo(k_r), "stagione_base": stagione - 1} if d else None)
         for q in att:
             r = self.righe.get((stagione, q)) or {}
             if r.get("att_manuale") is not None:
@@ -215,9 +291,10 @@ class RisolutoreForze:
                "ultima_stagione_stimata": self.ultima_stimata, "estrazione": d,
                "livello": {"mu": r["mu"], "gol_attesi": self.gol_attesi(stagione), **self.livello}}
         if d is None:
-            out["nota"] = (f"nessuna estrazione per la stagione {stagione}: forze uguali a quelle della "
-                           f"stagione {stagione - 1} (deriva nulla) e livello dei gol al valore atteso del "
-                           "ritorno verso la media (nessuna innovazione). Crea la stagione nel pannello per estrarla.")
+            out["nota"] = (f"nessuna estrazione per la stagione {stagione}: forze della stagione {stagione - 1} "
+                           f"richiamate verso il centro (×{RHO_RICHIAMO}, valore atteso, nessuna innovazione) e "
+                           "livello dei gol al valore atteso del ritorno verso la media. Crea la stagione nel "
+                           "pannello per estrarla.")
         return out
 
 
