@@ -81,3 +81,42 @@ def test_potenza_sul_calendario_generato(mondo, tmp_path):
     out = json.loads(out_f.read_text(encoding="utf-8"))
     assert set(out["forma_condizionata_al_totale"]["potenza"]) == {"poisson", "attenuata"}
     assert set(out["tabella_punteggi"]["potenza"]) == {"poisson", "attenuata"}
+
+
+def test_protocollo_s15_silver_a_parte_e_ipotesi(mondo, tmp_path):
+    """s15-1: test principale senza la Silver Cup; Silver Cup descrittiva;
+    sensibilità su tutte le partite; ipotesi sigillate su tutte. Con
+    --uscita il terminale riceve solo una riga di stato."""
+    from sqlalchemy import text
+    with mondo.begin() as c:   # 6 partite manuali della Silver Cup nella 12 (copie di un girone di Fase 2)
+        c.execute(text(
+            "INSERT INTO partite (stagione, giornata, squadra_casa, risultato, squadra_trasferta, tipo, ordine, "
+            "\"Competizione\", campo, origine) SELECT stagione, 'Galactic Silver Cup - Girone A', squadra_casa, "
+            "risultato, squadra_trasferta, 'Galactic Silver Cup', ordine, 'galactic silver cup', 'Neutro', 'manuale' "
+            "FROM partite WHERE stagione = 12 AND giornata = 'Fase 2 - Girone A'"))
+    f = tmp_path / "cong.json"
+    V.main(["congela", "--stagione", "12", "--file", str(f), "--estrazioni", "2"])
+    assert json.loads(f.read_text(encoding="utf-8"))["protocollo"] == "preregistrazione-s15-1"
+    out_f = tmp_path / "report.json"
+    V.main(["valuta", "--stagione", "12", "--file", str(f), "--uscita", str(out_f)])
+    out = json.loads(out_f.read_text(encoding="utf-8"))
+    assert out["silver_cup"]["partite"] == 6                          # (la 12 del campione ha 3 righe vuote)
+    assert out["sensibilita_tutte_le_partite"]["partite"] == out["partite"] + 6
+    assert all(r.get("fallimento") is None for r in out["silver_cup"]["metriche"].values())
+    assert all(r.get("fallimento") is None for r in out["sensibilita_tutte_le_partite"]["metriche"].values())
+    for h in ("H1_pareggi", "H2_2-1"):
+        r = out["ipotesi_sigillate"][h]
+        assert {"osservato", "mediana_attesa", "soglia_unilaterale_5", "p_unilaterale", "confermata"} <= set(r)
+
+
+def test_protocollo_s13_resta_quello_di_allora(mondo, tmp_path):
+    f = tmp_path / "cong.json"
+    V.main(["congela", "--stagione", "12", "--file", str(f), "--estrazioni", "2"])
+    cong = json.loads(f.read_text(encoding="utf-8"))
+    cong["protocollo"] = V.PROTOCOLLO_S13
+    f.write_text(json.dumps(cong), encoding="utf-8")
+    out_f = tmp_path / "report.json"
+    V.main(["valuta", "--stagione", "12", "--file", str(f), "--uscita", str(out_f)])
+    out = json.loads(out_f.read_text(encoding="utf-8"))
+    assert out["protocollo"] == V.PROTOCOLLO_S13
+    assert "silver_cup" not in out and "ipotesi_sigillate" not in out and "sensibilita_tutte_le_partite" not in out

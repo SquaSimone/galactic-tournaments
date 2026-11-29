@@ -596,7 +596,73 @@ def report(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alterna
         out["tabella_punteggi"]["potenza"] = _potenza_tabella(pred, valuta, sim)
     if oss is not None:
         out["logscore_M_osservato"] = oss["logscore_M"]
+    if cong["protocollo"] != PROTOCOLLO_S13:
+        out["ipotesi_sigillate"] = _ipotesi(pred, valuta, oss_xy)
     return out
+
+
+# ── Protocollo s15-1: Silver Cup a parte, sensibilità, ipotesi sigillate ────
+SILVER = "galactic silver cup"
+
+
+def _sotto_calendario(cal: Calendario, tieni) -> Calendario:
+    idx = [i for i, p in enumerate(cal.partite) if tieni(p)]
+    return Calendario([cal.partite[i] for i in idx], cal.contesto.sotto(np.array(idx, int)), cal.osservate,
+                      cal.escluse)
+
+
+def _ipotesi(pred: dict, valuta: np.ndarray, oss_xy) -> dict:
+    """H1 (meno pareggi) e H2 (più 2-1) dell'allegato sigillato s15: conteggi
+    al 90' sulle partite con il 90' noto, quantili della predittiva,
+    soglia unilaterale al 5%. Non decidono nulla."""
+    X, Yy, _, _ = pred["sim"]
+    v = valuta[None, :]
+    sim = {"H1_pareggi": ((X == Yy) & v).sum(1),
+           "H2_2-1": ((((X == 2) & (Yy == 1)) | ((X == 1) & (Yy == 2))) & v).sum(1)}
+    out = {}
+    for nome, c in sim.items():
+        meno = nome.startswith("H1")
+        soglia = float(np.percentile(c, 5 if meno else 95))
+        r = {"direzione": "minore" if meno else "maggiore", "mediana_attesa": float(np.median(c)),
+             "soglia_unilaterale_5": soglia}
+        if oss_xy is not None:
+            x, y = oss_xy
+            o = int((((x == y) if meno else (((x == 2) & (y == 1)) | ((x == 1) & (y == 2)))) & valuta).sum())
+            p = float(np.mean(c <= o)) if meno else float(np.mean(c >= o))
+            r.update({"osservato": o, "p_unilaterale": p, "confermata": bool(p < 0.05)})
+        out[nome] = r
+    return out
+
+
+def _descrittivo(rep_: dict) -> dict:
+    for riga in rep_["metriche"].values():
+        if "fallimento" in riga:
+            riga["fallimento"] = None
+    if "fallimento" in rep_.get("forma_condizionata_al_totale", {}):
+        rep_["forma_condizionata_al_totale"]["fallimento"] = None
+    rep_["nota"] = "descrittivo: riportato, non decide"
+    return rep_
+
+
+def report_s15(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alternative: bool = False) -> dict:
+    """Test principale sulle competizioni di S13 e S14 (Silver Cup esclusa);
+    Silver Cup a parte, solo descrittiva; sensibilità su tutte le partite,
+    che non decide; ipotesi sigillate su tutte le partite (come scritto
+    nell'allegato)."""
+    principale = report(_sotto_calendario(cal, lambda p: p.competizione != SILVER), cong, rec, r, alternative)
+    principale.pop("ipotesi_sigillate", None)
+    principale["test_principale"] = "competizioni di S13 e S14, Galactic Silver Cup esclusa"
+    silver = [p for p in cal.partite if p.competizione == SILVER]
+    if silver:
+        principale["silver_cup"] = _descrittivo(
+            report(_sotto_calendario(cal, lambda p: p.competizione == SILVER), cong, rec, r))
+        tutte = report(cal, cong, rec, r)
+        principale["ipotesi_sigillate"] = tutte.pop("ipotesi_sigillate")
+        principale["sensibilita_tutte_le_partite"] = _descrittivo(tutte)
+    else:
+        principale["silver_cup"] = None
+        principale["ipotesi_sigillate"] = report(cal, cong, rec, r)["ipotesi_sigillate"]
+    return principale
 
 
 # ── Scomposizione del livello atteso ─────────────────────────────────────────
@@ -709,11 +775,15 @@ def main(argv=None):
         pred = predittiva(cal, cong, rec, a.estrazioni)
         out = scomposizione_livello(cal, cong, rec, pred)
     else:
-        out = report(cal, cong, rec, a.estrazioni, alternative=a.comando == "potenza")
+        fn = report if cong["protocollo"] == PROTOCOLLO_S13 else report_s15
+        out = fn(cal, cong, rec, a.estrazioni, alternative=a.comando == "potenza")
     testo = json.dumps(out, indent=2, ensure_ascii=False)
     if a.uscita:
+        # in cieco per l'autore: nel terminale solo righe di stato
         a.uscita.write_text(testo, encoding="utf-8")
-    print(testo)
+        print(f"scritto {a.uscita} (sha256 {hashlib.sha256(testo.encode('utf-8')).hexdigest()})")
+    else:
+        print(testo)
 
 
 if __name__ == "__main__":
