@@ -2729,18 +2729,20 @@ def _calcola_ranking_stagione(stagione: int, thirds_tiebreak: Optional[dict] = N
     return df_ranking, df_ranking_max
 
 
-def _cumulato_tiebreak_map(stagione: int) -> dict:
+def _cumulato_tiebreak_map(stagione: int, cumulato_di=None) -> dict:
     """
     Mappa {SQUADRA: ranking_cumulato} fino alla stagione PRECEDENTE, usata come
     ultimo spareggio per le migliori terze della Champions Cup.
     Vuota per la stagione 1 (nessuna stagione precedente). Il cumulato è
     calcolato in modalità "base" (le sue chiamate interne a
     _calcola_ranking_stagione non applicano questo tiebreak) → niente ricorsione.
+    `cumulato_di`: di norma get_ranking_cumulato; gli endpoint di lettura
+    passano il cumulato già calcolato nella richiesta (_RankingLettura).
     """
     if stagione <= 1:
         return {}
     try:
-        cum = get_ranking_cumulato(stagione - 1)
+        cum = (cumulato_di or get_ranking_cumulato)(stagione - 1)
         return {r["SQUADRA"]: r.get("TOTALE", 0.0) for r in cum.get("ranking", [])}
     except Exception:
         return {}
@@ -2777,6 +2779,15 @@ def get_ranking_cumulato(stagione: int):
     Pesi: corrente × 1.0, precedente × 0.9, ..., 4-anni-fa × 0.6.
     Disponibile da stagione 2 in poi (in S1 ha un solo addendo).
     """
+    return _cumulato_da_ranking(stagione, _calcola_ranking_stagione)
+
+
+def _cumulato_da_ranking(stagione: int, ranking_di) -> dict:
+    """La regola del ranking cumulato, in un posto solo. `ranking_di(s)` dà
+    (df_ranking, df_ranking_max) della stagione s nella versione base (senza
+    spareggio cumulato delle terze, che dipende a sua volta dal cumulato):
+    get_ranking_cumulato passa _calcola_ranking_stagione, gli endpoint di
+    lettura i ranking già calcolati nella richiesta (_RankingLettura)."""
     if stagione < 1:
         raise HTTPException(400, "stagione deve essere >= 1")
 
@@ -2795,7 +2806,7 @@ def get_ranking_cumulato(stagione: int):
     stagioni_caricate = []
 
     for s, _peso in stagioni_incluse:
-        df_r, _ = _calcola_ranking_stagione(s)
+        df_r, _ = ranking_di(s)
         if df_r is None:
             continue  # stagione non in DB
         stagioni_caricate.append(s)
@@ -2884,8 +2895,8 @@ def get_squadre_stats(stagione: int):
                 if casa in stats:  stats[casa]["P"]  += 1
                 if trasf in stats: stats[trasf]["P"] += 1
 
-    # Punteggio ranking stagionale
-    df_r, _ = _calcola_ranking_stagione(stagione)
+    # Punteggio ranking stagionale (versione ufficiale, come /api/ranking)
+    df_r, _ = _calcola_ranking_stagione(stagione, _cumulato_tiebreak_map(stagione))
     if df_r is not None:
         for _, row in df_r.iterrows():
             sq = row["SQUADRA"]
@@ -2969,6 +2980,73 @@ def _calcola_star_points(trofei: dict, medaglie: dict) -> float:
     return round(tot, 2)
 
 
+class _RankingLettura:
+    """Ranking stagionali calcolati una volta sola dentro UNA richiesta di
+    lettura (albo d'oro, storico Cup e SuperCup, cumulato squadre e squadra),
+    che altrimenti ricalcolerebbero lo stesso ranking decine di volte.
+
+    Vive quanto la richiesta: nessuno stato condiviso fra richieste, quindi
+    niente dati vecchi dopo una scrittura. Le regole non sono replicate qui:
+    il ranking ufficiale è _calcola_ranking_stagione con lo spareggio delle
+    terze di _cumulato_tiebreak_map (come /api/ranking e i sorteggi), il
+    cumulato è _cumulato_da_ranking (come /api/ranking/cumulato).
+    """
+
+    def __init__(self):
+        self._base: dict[int, tuple] = {}
+        self._ufficiale: dict[int, tuple] = {}
+        self._ordinato: dict[int, object] = {}
+        self._vincitori: dict[int, dict] = {}
+        self._cumulato: dict[int, dict] = {}
+
+    def base(self, s: int):
+        """(df_ranking, df_ranking_max) senza spareggio cumulato delle terze:
+        serve solo come addendo del cumulato (vedi _cumulato_da_ranking)."""
+        if s not in self._base:
+            self._base[s] = _calcola_ranking_stagione(s)
+        return self._base[s]
+
+    def ufficiale(self, s: int):
+        """(df_ranking, df_ranking_max) nella versione ufficiale, come /api/ranking."""
+        if s not in self._ufficiale:
+            self._ufficiale[s] = _calcola_ranking_stagione(s, _cumulato_tiebreak_map(s, self.cumulato))
+        return self._ufficiale[s]
+
+    def ordinato(self, s: int):
+        """Ranking ufficiale con POSIZIONE e PERCENTUALE, o None se la stagione non ha ranking."""
+        if s not in self._ordinato:
+            df_r, df_max = self.ufficiale(s)
+            self._ordinato[s] = (
+                None if df_r is None
+                else estrattore.aggiungi_posizione_e_percentuale(df_r, df_max)
+            )
+        return self._ordinato[s]
+
+    def posizione(self, s: int, squadra: str) -> Optional[int]:
+        """Posizione della squadra nel ranking stagionale della stessa stagione,
+        usata come posizione di qualifica per i tornei a invito di fine stagione
+        (Cup of 8/10). None se la stagione non ha ranking o la squadra manca."""
+        df_sorted = self.ordinato(s)
+        if df_sorted is None:
+            return None
+        match = df_sorted[df_sorted["SQUADRA"] == squadra]
+        if len(match) > 0:
+            return int(match.iloc[0]["POSIZIONE"])
+        return None
+
+    def vincitori(self, s: int) -> dict:
+        if s not in self._vincitori:
+            self._vincitori[s] = _vincitori_competizioni(s)
+        return self._vincitori[s]
+
+    def cumulato(self, stagione: int) -> dict:
+        """Come get_ranking_cumulato(stagione), dai ranking già calcolati.
+        Il dizionario è condiviso dentro la richiesta: i chiamanti lo leggono soltanto."""
+        if stagione not in self._cumulato:
+            self._cumulato[stagione] = _cumulato_da_ranking(stagione, self.base)
+        return self._cumulato[stagione]
+
+
 @app.get("/api/cumulato/squadre")
 def get_cumulato_squadre(stagione_max: Optional[int] = None):
     """
@@ -2978,6 +3056,11 @@ def get_cumulato_squadre(stagione_max: Optional[int] = None):
     - cumulato_attuale: punteggio ranking cumulato calcolato a stagione_max
     Se stagione_max è omesso, usa la stagione più recente caricata.
     """
+    return _cumulato_squadre(stagione_max, _RankingLettura())
+
+
+def _cumulato_squadre(stagione_max: Optional[int], rl: "_RankingLettura") -> dict:
+    """Corpo di get_cumulato_squadre, con i ranking della richiesta in `rl`."""
     stagioni_all = stagioni_presenti()
     stats = {
         sq: {
@@ -3010,16 +3093,15 @@ def get_cumulato_squadre(stagione_max: Optional[int] = None):
 
     for s in stagioni:
         # Trofei: vincitori delle competizioni (7 dalla stagione 15)
-        for comp, winner in _vincitori_competizioni(s).items():
+        for comp, winner in rl.vincitori(s).items():
             if winner and winner in stats:
                 k = _comp_key_trofeo(comp)
                 if k in stats[winner]["trofei"]:
                     stats[winner]["trofei"][k] += 1
 
         # Medaglie: top 3 del ranking stagionale
-        df_r, df_max = _calcola_ranking_stagione(s)
-        if df_r is not None:
-            df_sorted = estrattore.aggiungi_posizione_e_percentuale(df_r, df_max)
+        df_sorted = rl.ordinato(s)
+        if df_sorted is not None:
             for _, row in df_sorted.iterrows():
                 pos = int(row["POSIZIONE"])
                 sq = row["SQUADRA"]
@@ -3041,7 +3123,7 @@ def get_cumulato_squadre(stagione_max: Optional[int] = None):
 
     # Cumulato attuale = cumulato calcolato a stagione_max
     last_s = stagione_max
-    cum = get_ranking_cumulato(last_s)
+    cum = rl.cumulato(last_s)
     for r in cum.get("ranking", []):
         sq = r["SQUADRA"]
         if sq in stats:
@@ -3065,15 +3147,15 @@ def get_cumulato_squadra(nome: str):
         raise HTTPException(404, f"Squadra '{nome}' non riconosciuta")
 
     stagioni = stagioni_presenti()
+    rl = _RankingLettura()
     rows = []
     for s in stagioni:
         vps = _vps_squadra_stagione(s, nome)
 
         pts = None
         pos = None
-        df_r, df_max = _calcola_ranking_stagione(s)
-        if df_r is not None:
-            df_sorted = estrattore.aggiungi_posizione_e_percentuale(df_r, df_max)
+        df_sorted = rl.ordinato(s)
+        if df_sorted is not None:
             match = df_sorted[df_sorted["SQUADRA"] == nome]
             if len(match) > 0:
                 pts = round(float(match.iloc[0]["TOTALE"]), 2)
@@ -3105,22 +3187,6 @@ def _loser_of_match(row) -> Optional[str]:
         return row["squadra_trasferta"]
     if w == row["squadra_trasferta"]:
         return row["squadra_casa"]
-    return None
-
-
-def _pos_ranking_stagionale(stagione: int, squadra: str) -> Optional[int]:
-    """
-    Posizione della squadra nel ranking stagionale della stessa stagione,
-    usata come posizione di qualifica per i tornei a invito di fine stagione
-    (Cup of 8/10).
-    """
-    df_r, df_max = _calcola_ranking_stagione(stagione)
-    if df_r is None:
-        return None
-    df_sorted = estrattore.aggiungi_posizione_e_percentuale(df_r, df_max)
-    match = df_sorted[df_sorted["SQUADRA"] == squadra]
-    if len(match) > 0:
-        return int(match.iloc[0]["POSIZIONE"])
     return None
 
 
@@ -3207,26 +3273,25 @@ def _semifinaliste_match_unico(comp_df, semi_g: str) -> list[str]:
     return out
 
 
-def _ranking_pre_supercup(stagione: int) -> Optional[list[str]]:
+def _ranking_pre_supercup(stagione: int, rl: "_RankingLettura") -> Optional[list[str]]:
     """
-    Squadre ordinate per ranking stagionale ESCLUDENDO i punti della SuperCup
-    (che al momento delle sostituzioni non è ancora stata giocata).
-    Tie-break: nome squadra alfabetico.
+    Squadre ordinate per ranking stagionale ufficiale ESCLUDENDO i punti della
+    SuperCup (che al momento delle sostituzioni non è ancora stata giocata):
+    l'ordine con cui _genera_supercup_semifinali sceglie i sostituti, cioè il
+    ranking con lo spareggio cumulato delle terze, la SuperCup a zero e gli
+    stessi criteri di aggiungi_posizione_e_percentuale.
     """
-    df_r, _ = _calcola_ranking_stagione(stagione)
+    df_r, df_max = rl.ufficiale(stagione)
     if df_r is None:
         return None
     df = df_r.copy()
-    df["TOTALE_PRE"] = df["TOTALE"] - df["intergalactic supercup"]
-    df = df.sort_values(
-        by=["TOTALE_PRE", "SQUADRA"],
-        ascending=[False, True],
-        ignore_index=True,
-    )
+    df["TOTALE"] = df["TOTALE"] - df["intergalactic supercup"]
+    df["intergalactic supercup"] = 0
+    df = estrattore.aggiungi_posizione_e_percentuale(df, df_max).sort_values("POSIZIONE")
     return df["SQUADRA"].tolist()
 
 
-def _ruoli_supercup(stagione: int) -> dict[str, str]:
+def _ruoli_supercup(stagione: int, rl: "_RankingLettura") -> dict[str, str]:
     """
     Per la SuperCup di una stagione, ritorna mapping team → ruolo:
     "Vincente <Coppa>" se la squadra ha vinto una delle 4 coppe principali
@@ -3263,7 +3328,7 @@ def _ruoli_supercup(stagione: int) -> dict[str, str]:
     #    (esclusi i punti della SuperCup, non ancora giocata) non già qualificata.
     qualified: set[str] = set(team_to_cup.keys())
     sub_to_cup: dict[str, str] = {}
-    ranking_order = _ranking_pre_supercup(stagione)
+    ranking_order = _ranking_pre_supercup(stagione, rl)
     if ranking_order is not None:
         rank_idx = 0
         for nice, comp_key in coppe_ordinate:
@@ -3331,6 +3396,7 @@ def get_storico_generico(competizione: str):
         raise HTTPException(404, f"Competizione '{competizione}' non gestita")
     cfg = STORICO_CONFIG[competizione]
 
+    rl = _RankingLettura()
     out = []
     for s in stagioni_presenti():
         df = leggi_partite(s)
@@ -3376,7 +3442,7 @@ def get_storico_generico(competizione: str):
 
         # Ruoli (solo per SuperCup: spiegano da quale coppa proviene ciascuna partecipante)
         if competizione == "supercup":
-            record["ruoli"] = _ruoli_supercup(s)
+            record["ruoli"] = _ruoli_supercup(s, rl)
 
         # Posizione nella fase a gironi (solo Galactic League): per ogni squadra
         # presente nell'albo d'oro, il piazzamento nella League Phase (Giornate 1-8).
@@ -3393,7 +3459,7 @@ def get_storico_generico(competizione: str):
     return {"competizione": competizione, "storico": out}
 
 
-def _partecipanti_cup(cup_df, cup_name: str, stagione: int) -> list[dict]:
+def _partecipanti_cup(cup_df, cup_name: str, stagione: int, rl: "_RankingLettura") -> list[dict]:
     """
     Per ogni squadra che ha partecipato alla Cup of 8 / Cup of 10:
     - posizione_ranking nel ranking stagionale
@@ -3434,7 +3500,7 @@ def _partecipanti_cup(cup_df, cup_name: str, stagione: int) -> list[dict]:
     for team, fasi in teams_stages.items():
         out.append({
             "squadra": team,
-            "posizione_ranking": _pos_ranking_stagionale(stagione, team),
+            "posizione_ranking": rl.posizione(stagione, team),
             "fasi_giocate": fasi,
             "vinto_torneo": team == winner,
         })
@@ -3449,6 +3515,7 @@ def get_storico_cup():
     delle semifinali) e posizione della vincitrice nel ranking di qualifica
     (cumulato della stagione precedente).
     """
+    rl = _RankingLettura()
     out = []
     for s in stagioni_presenti():
         df = leggi_partite(s)
@@ -3510,8 +3577,8 @@ def get_storico_cup():
             if sq:
                 semifinaliste.append(sq)
 
-        pos_qualifica = _pos_ranking_stagionale(s, vincitrice) if vincitrice else None
-        partecipanti = _partecipanti_cup(cup_df, cup_name, s)
+        pos_qualifica = rl.posizione(s, vincitrice) if vincitrice else None
+        partecipanti = _partecipanti_cup(cup_df, cup_name, s, rl)
 
         out.append({
             "stagione": s,
@@ -3577,23 +3644,23 @@ def get_albo_oro():
     """
     stagioni = stagioni_presenti()
     albo = []
+    rl = _RankingLettura()  # ogni ranking stagionale si calcola una volta sola
 
     for s in stagioni:
         # Vincitori competizioni
-        vincitori = _vincitori_competizioni(s)
+        vincitori = rl.vincitori(s)
 
         # Ranking stagionale → top 3
-        df_r, df_max = _calcola_ranking_stagione(s)
+        df_r_sorted = rl.ordinato(s)
         top3 = []
-        if df_r is not None:
-            df_r_sorted = estrattore.aggiungi_posizione_e_percentuale(df_r, df_max)
+        if df_r_sorted is not None:
             for _, row in df_r_sorted.head(3).iterrows():
                 top3.append(str(row["SQUADRA"]))
 
         # Ranking cumulato di quella stagione → primo classificato
         primo_cumulato = None
         try:
-            cum = get_ranking_cumulato(s)
+            cum = rl.cumulato(s)
             if cum.get("ranking"):
                 primo_cumulato = cum["ranking"][0]["SQUADRA"]
         except Exception:
@@ -3602,7 +3669,7 @@ def get_albo_oro():
         # Ranking cumulato per Star Points → primo classificato a quella stagione
         primo_star = None
         try:
-            cs = get_cumulato_squadre(s)
+            cs = _cumulato_squadre(s, rl)
             squadre = [sq for sq in cs.get("squadre", []) if sq.get("star_points", 0)]
             if squadre:
                 primo_star = max(squadre, key=lambda x: x["star_points"])["SQUADRA"]

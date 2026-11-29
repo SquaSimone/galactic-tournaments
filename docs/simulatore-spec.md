@@ -1746,3 +1746,32 @@ salvare); DB aggiornato → niente; DB con dati e migration in sospeso → si fe
 e chiede `applica --backup`, e il backend non parte. Verificato su un volume
 nuovo (container usa e getta, 29/11/2026): 11 migration registrate, schema
 completo, seconda esecuzione senza effetti.
+
+### 10.21 Una sola versione del ranking stagionale (29/11/2026)
+
+Decisione di Simone: il ranking stagionale ufficiale è quello con lo spareggio
+delle migliori terze della Champions basato sul ranking cumulato della stagione
+precedente (`_calcola_ranking_stagione(s, _cumulato_tiebreak_map(s))`). Era già
+quello di `/api/ranking`, della Cup of 10 e della scelta dei sostituti della
+SuperCup. Ora lo usano anche albo d'oro (podio), medaglie, stelle, storico della
+Cup of 8/10 (posizioni di qualifica), ruoli della SuperCup nello storico,
+cumulato per squadra e `/api/squadre/stats`, che prima usavano la versione senza
+spareggio cumulato (a parità piena decideva l'ordine alfabetico). I ruoli della
+SuperCup nello storico seguono ora lo stesso ordine della generazione: ranking
+ufficiale con la SuperCup a zero e i criteri di `aggiungi_posizione_e_percentuale`
+(prima: totale meno SuperCup, poi nome).
+
+Unica eccezione, per costruzione: gli addendi del ranking cumulato sono i ranking
+stagionali senza questo spareggio, perché lo spareggio dipende a sua volta dal
+cumulato (`_cumulato_da_ranking`, `_cumulato_tiebreak_map`).
+
+Effetto sui dati S1–S14: nessuno. Lo spareggio decide solo se 4ª e 5ª miglior
+terza sono pari su punti, differenza reti, gol fatti e subiti: è successo una
+volta (S7, Team Paradisia e TecnoFull), e l'ordine alfabetico e il cumulato S6
+(3ª contro 25ª) danno la stessa qualificata. Verifica: le risposte di albo d'oro,
+storici, ranking, cumulati e statistiche per squadra (102) sono identiche byte
+per byte prima e dopo.
+
+Gli endpoint di lettura calcolano ogni ranking una volta per richiesta
+(`_RankingLettura`, nessuno stato fra richieste): l'albo d'oro passa da 239
+calcoli del ranking a 28, lo storico della Cup da 150 a 27.
