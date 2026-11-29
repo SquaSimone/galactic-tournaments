@@ -367,6 +367,16 @@ posteriori, né per la valutazione né per la stima, perché sarebbe un dato
 creato dopo aver visto il risultato. Il modello le tratta già come censurate
 (somma sui 90' compatibili).
 
+**Testimonianza di Simone.** Dopo aver letto la valutazione della S13 pensa di
+aver evitato i 2-1, che lì risultavano in eccesso. I dati la confermano solo in
+parte: nella S14 i 2-1 sono ancora un po' sopra il previsto (+5,8 a parità di
+gol), e lo scarto principale è un altro, 2-0 al posto di 1-1. Annotata come
+testimonianza, come quella sui 2-1 della S13, non come spiegazione. È la
+seconda volta che l'autore legge la propria valutazione e cambia: da qui in
+poi un test può misurare la reazione al test precedente invece dello stile.
+Per questo l'analisi successiva (deriva o salto) è in cieco per l'autore fino
+a quando non avrà scritto la S15.
+
 **Regola dalla S15:** per ogni partita che va ai supplementari Simone scrive
 anche il 90', con la notazione `x-y [z-w] (a-b)`.
 
