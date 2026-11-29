@@ -524,8 +524,8 @@ def aggiorna_risultati(batch: RisultatiBatch):
     # rigori (la propagazione non saprebbe chi far passare). Si rifiuta tutto il
     # blocco, così non resta uno stato scritto a metà.
     nuovi = {u.id: u.risultato for u in batch.risultati}
-    avvisi = _valida_inserimenti(info_prima, nuovi)
     _controlla_sfide_andata_ritorno(info_prima, nuovi)
+    avvisi = _valida_inserimenti(info_prima, nuovi)
 
     aggiornate = 0
     for u in batch.risultati:

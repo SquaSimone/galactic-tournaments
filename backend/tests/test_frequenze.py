@@ -83,8 +83,12 @@ def test_riproduce_le_frequenze_della_stima_5():
     """Controllo che può fallire: sulla S13, stima 5, calendario e forze della
     S13, cursori neutri, la colonna base riproduce le frequenze attese della
     sensibilità della stima 5 entro 0,5 partite."""
-    assert db.stima_corrente_id() == 5
-    out = F.frequenze(13, {}, servizio.RisolutoreForze.da_db())
+    rec = db.leggi_stima(5)                       # per id: indipendente dalla stima corrente
+    assert rec is not None
+    out = F.frequenze(13, {}, servizio.RisolutoreForze.da_db(rec))
+    assert "stima 5" in out["forze"]
+    via_api = P.tabella_frequenze(13, stima=5)
+    assert [r["base"] for r in via_api["righe"]] == [r["base"] for r in out["righe"]]
     attese = {"2-1": 91.7, "1-0": 50.9, "2-0": 68.5, "3-1": 84.8, "pareggi": 114.2}
     for nome, v in attese.items():
         assert abs(_riga(out, nome)["base"] - v) < 0.5, (nome, _riga(out, nome)["base"], v)

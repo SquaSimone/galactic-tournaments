@@ -469,15 +469,24 @@ def anteprima_deriva(stagione: int, cursore: float = servizio.CURSORE_DERIVA_NEU
 # ── Pannello, fase 2: frequenze dei punteggi ai cursori ──────────────────────
 
 @router.get("/api/pannello/frequenze")
-def tabella_frequenze(stagione: int, conteggi: float = 1.0, scarto: float = 1.0, eliminazioni: float = 1.0):
+def tabella_frequenze(stagione: int, conteggi: float = 1.0, scarto: float = 1.0, eliminazioni: float = 1.0,
+                      stima: Optional[int] = None):
     """Frequenze attese (analitiche) per stagione: modello base, con i cursori,
-    differenza, banda del caso, osservate. Nessuna scrittura."""
+    differenza, banda del caso, osservate. Nessuna scrittura. `stima`: id di
+    una stima salvata (predefinita: la corrente), per forme e forze."""
     from src.simulazione import frequenze as F
     _visibile(stagione)
     c = {"conteggi": conteggi, "scarto": scarto, "eliminazioni": eliminazioni}
     if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in c.values()):
         _errore("i cursori della distribuzione stanno in [0, 1]")
     try:
-        return F.frequenze(stagione, c, _risolutore())
+        if stima is None:
+            ris = _risolutore()
+        else:
+            rec = db.leggi_stima(stima)
+            if rec is None:
+                _errore(f"la stima {stima} non esiste")
+            ris = servizio.RisolutoreForze.da_db(rec)
+        return F.frequenze(stagione, c, ris)
     except ValueError as e:
         _errore(str(e))

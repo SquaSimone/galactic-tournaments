@@ -94,7 +94,7 @@ def test_put_ritorno_con_andata_nello_stesso_blocco(mondo):
     rit = db.righe_partite(12, "galactic cup", [RITORNO])[0]
     a = andate[(rit["squadra_trasferta"], rit["squadra_casa"])]
     d = _409(_put, (a["id"], "1-0"), (rit["id"], "1-0"))          # aggregato pari senza rigori
-    assert any("aggregato in parità" in e for e in d["errori"])
+    assert "parità" in str(d)                                    # lo intercetta il controllo degli aggregati
     out = _put((a["id"], "1-0"), (rit["id"], "2-0"))
     assert out["aggiornate"] == 2 and out["avvisi"] == []
 

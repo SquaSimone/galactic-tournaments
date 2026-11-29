@@ -156,7 +156,7 @@ def frequenze(stagione: int, cursori: dict, risolutore) -> dict:
     """Tabella delle frequenze: base (cursori neutri), con i cursori, differenza,
     banda del caso, osservata. Calendario e osservati: la stagione se completa,
     altrimenti l'ultima completa e visibile; forze: quelle della `stagione`."""
-    rec = db.leggi_stima()
+    rec = db.leggi_stima(risolutore.stima_id)        # la stessa stima delle forze
     modello, d = distribuzione_corrente(rec)
     r_et, kappa = d["supplementari"]["r"], d["supplementari"]["kappa_tie"]
     st_cal = stagione_calendario(stagione)
