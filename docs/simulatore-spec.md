@@ -1761,9 +1761,17 @@ SuperCup nello storico seguono ora lo stesso ordine della generazione: ranking
 ufficiale con la SuperCup a zero e i criteri di `aggiungi_posizione_e_percentuale`
 (prima: totale meno SuperCup, poi nome).
 
-Unica eccezione, per costruzione: gli addendi del ranking cumulato sono i ranking
-stagionali senza questo spareggio, perché lo spareggio dipende a sua volta dal
-cumulato (`_cumulato_da_ranking`, `_cumulato_tiebreak_map`).
+Unica eccezione: gli addendi del ranking cumulato sono i ranking stagionali di
+base, senza questo spareggio (`_cumulato_da_ranking`, `_cumulato_tiebreak_map`).
+Decisione di Simone (30/11/2026), per due ragioni:
+
+- lo spareggio dipende dal cumulato stesso. Con lo spareggio anche negli
+  addendi, ogni stagione richiederebbe il cumulato della precedente, e così a
+  catena fino alla S1;
+- in 14 stagioni lo spareggio non ha mai cambiato un risultato.
+
+Il prezzo è un secondo calcolo del ranking per stagione negli endpoint che
+mostrano il ranking ufficiale. Per ora niente memoria condivisa fra richieste.
 
 Effetto sui dati S1–S14: nessuno. Lo spareggio decide solo se 4ª e 5ª miglior
 terza sono pari su punti, differenza reti, gol fatti e subiti: è successo una
