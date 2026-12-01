@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -9,7 +9,7 @@ type Stato = {
   stima: { id: number; nota: string | null; creata: string; versione_modello: string };
   ultima_stagione_stimata: number;
   stagioni: StagioneInfo[];
-  sotto_test: { stagione: number; attivata: string; nota: string | null } | null;
+  sotto_test: { stagione: number; attivata: string; nota: string | null; autore_cieco: boolean } | null;
   deriva: { sigma_componente: number; neutro: number; massimo: number };
 };
 type Squadra = {
@@ -29,6 +29,15 @@ type Forze = {
 type Storia = {
   stagioni: number[]; nascoste_da: number | null;
   squadre: { id: number; nome: string; forze: { stagione: number; forza: number; se: number | null }[] }[];
+};
+type Storico = {
+  stima: { id: number }; in_campione: boolean; nota: string;
+  stagioni: number[]; esclusa_da: number | null;
+  livello: { stagione: number; partite: number; gol_osservati: number; gol_attesi_calendario: number;
+    gol_indice: number; gol_indice_95: [number, number] }[];
+  nota_intervallo_livello: string;
+  supplementari: { stagione: number; partite: number; osservati: number; attesi_con_eta: number;
+    attesi_eta_zero: number; rigori_osservati: number; rigori_attesi: number }[];
 };
 type Anteprima = {
   stagione: number; operazione: string; tentativo: number; cursore: number; cursore_livello: number;
@@ -169,7 +178,8 @@ export default function Pannello() {
       )}
 
       {storia && (
-        <GraficoStoria storia={storia} selezionata={selezionata} setSelezionata={setSelezionata} />
+        <GraficoStoria storia={storia} selezionata={selezionata} setSelezionata={setSelezionata}
+          ultimaStimata={stato?.ultima_stagione_stimata ?? null} stima={stato?.stima.id ?? null} />
       )}
 
       {stato && (
@@ -181,7 +191,11 @@ export default function Pannello() {
         />
       )}
 
-      {stato && stagione !== null && <Punteggi stagione={stagione} stato={stato} />}
+      {stato && stagione !== null && (stato.sotto_test?.autore_cieco
+        ? <AvvisoCieco titolo="Punteggi" stato={stato} />
+        : <Punteggi stagione={stagione} stato={stato} />)}
+
+      <StoricoPannello versione={versione} stato={stato} />
     </div>
   );
 }
@@ -316,8 +330,9 @@ function TabellaSquadre({ forze, righe, ordina, setOrdina, selezionata, setSelez
 
 // ── Storia della forza ────────────────────────────────────────────────────────
 
-function GraficoStoria({ storia, selezionata, setSelezionata }: {
+function GraficoStoria({ storia, selezionata, setSelezionata, ultimaStimata, stima }: {
   storia: Storia; selezionata: number | null; setSelezionata: (id: number | null) => void;
+  ultimaStimata: number | null; stima: number | null;
 }) {
   const W = 1000, H = 340, ml = 50, mr = 20, mt = 20, mb = 36;
   const xs = storia.stagioni;
@@ -384,6 +399,8 @@ function GraficoStoria({ storia, selezionata, setSelezionata }: {
       </svg>
       <div className="text-xs text-slate-500 mt-1">
         Forza = attacco + difesa (somma zero fra le squadre in ogni stagione). Banda: ±1,96 errori standard della stima.
+        {" "}Sono le forze effettive del simulatore
+        {ultimaStimata !== null && `: fino alla S${ultimaStimata} coincidono con la stima pura${stima !== null ? ` (stima ${stima})` : ""}, dopo comprendono le stagioni generate e le correzioni a mano`}.
         {storia.nascoste_da !== null && ` Stagioni dalla ${storia.nascoste_da} in poi nascoste (sotto test).`}
       </div>
     </div>
@@ -810,4 +827,189 @@ function Punteggi({ stagione, stato }: { stagione: number; stato: Stato }) {
 function conSegno(v: number, cifre: number): string {
   const t = Math.abs(v) < 0.5 * 10 ** -cifre ? 0 : v;
   return (t > 0 ? "+" : t < 0 ? "" : "±") + t.toFixed(cifre);
+}
+
+// ── Storico (fase 4): livello dei gol, forze, supplementari ───────────────────
+
+function AvvisoCieco({ titolo, stato }: { titolo: string; stato: Stato }) {
+  return (
+    <div className="rounded-2xl border-2 border-amber-500/50 bg-amber-500/10 p-5 mb-6">
+      <h2 className="text-xl font-semibold text-amber-200">🙈 {titolo}: nascosto (autore in cieco)</h2>
+      <p className="text-amber-100/80 text-sm mt-1">
+        La stagione {stato.sotto_test?.stagione} è sotto test con l'autore in cieco: questa sezione mostra lo stile dei
+        punteggi (osservati contro attesi) e resta nascosta per tutte le stagioni finché la valutazione non è fatta.
+      </p>
+    </div>
+  );
+}
+
+function StoricoPannello({ versione, stato }: { versione: number; stato: Stato | null }) {
+  const [dati, setDati] = useState<Storico | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+  const cieco = !!stato?.sotto_test?.autore_cieco;
+
+  useEffect(() => {
+    setDati(null);
+    if (!stato || cieco) return;
+    chiama<Storico>("/pannello/storico")
+      .then((d) => { setDati(d); setErrore(null); })
+      .catch((e) => setErrore(e.message));
+  }, [versione, stato, cieco]);
+
+  if (stato && cieco) return <AvvisoCieco titolo="Storico" stato={stato} />;
+  return (
+    <div className="mb-6">
+      <div className="flex items-baseline justify-between flex-wrap gap-2 mb-3">
+        <h2 className="text-2xl font-semibold text-white">Storico</h2>
+        {dati && <div className="text-xs text-slate-400">stima {dati.stima.id} · stagioni S{dati.stagioni[0]}–S{dati.stagioni[dati.stagioni.length - 1]}</div>}
+      </div>
+      {errore && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-200 p-3 mb-4 text-sm">{errore}</div>}
+      {!dati && !errore && <div className="text-slate-400 text-sm mb-4">Caricamento dello storico…</div>}
+      {dati && (
+        <>
+          <div className="rounded-xl border border-slate-700 bg-slate-900/40 p-4 mb-4 text-sm text-slate-300 space-y-1">
+            <div>
+              <span className="text-slate-400">Stagioni mostrate:</span> solo quelle visibili, S{dati.stagioni[0]}–S{dati.stagioni[dati.stagioni.length - 1]}.
+              {dati.esclusa_da !== null
+                ? <> La stagione {dati.esclusa_da} è sotto test: lei e le successive sono escluse dai grafici dello storico, nei dati e negli attesi.</>
+                : <> Nessuna stagione sotto test.</>}
+            </div>
+            <div><span className="text-slate-400">Attesi:</span> stima corrente (stima {dati.stima.id}), in campione. {dati.nota}</div>
+          </div>
+          <GraficoLivello righe={dati.livello} notaIntervallo={dati.nota_intervallo_livello} />
+          <GraficoSupplementari righe={dati.supplementari} />
+        </>
+      )}
+    </div>
+  );
+}
+
+type Serie = { nome: string; colore: string; tratteggio?: string; punti: { x: number; y: number }[]; pallini?: boolean };
+
+function AssiStagioni({ xs, lo, hi, passo, W, H, ml, mr, mt, mb, fmt, children }: {
+  xs: number[]; lo: number; hi: number; passo: number; W: number; H: number;
+  ml: number; mr: number; mt: number; mb: number; fmt: (v: number) => string; children: ReactNode;
+}) {
+  const X = (s: number) => ml + ((s - xs[0]) / Math.max(1, xs[xs.length - 1] - xs[0])) * (W - ml - mr);
+  const Y = (v: number) => mt + (1 - (v - lo) / (hi - lo)) * (H - mt - mb);
+  const tick: number[] = [];
+  for (let v = lo; v <= hi + 1e-9; v += passo) tick.push(v);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
+      {tick.map((v) => (
+        <g key={v}>
+          <line x1={ml} x2={W - mr} y1={Y(v)} y2={Y(v)} stroke="#1e293b" strokeWidth={1} />
+          <text x={ml - 8} y={Y(v) + 4} textAnchor="end" fontSize={11} fill="#94a3b8">{fmt(v)}</text>
+        </g>
+      ))}
+      {xs.map((s) => (
+        <text key={s} x={X(s)} y={H - 12} textAnchor="middle" fontSize={11} fill="#94a3b8">S{s}</text>
+      ))}
+      {children}
+    </svg>
+  );
+}
+
+function Legenda({ voci }: { voci: { nome: string; colore: string; tratteggio?: string; area?: boolean; barra?: boolean }[] }) {
+  return (
+    <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300 mb-1">
+      {voci.map((v) => (
+        <span key={v.nome} className="flex items-center gap-1.5">
+          <svg width="22" height="10">
+            {v.area || v.barra
+              ? <rect x="2" y="1" width="18" height="8" fill={v.colore} fillOpacity={v.area ? 0.25 : 0.7} />
+              : <line x1="1" x2="21" y1="5" y2="5" stroke={v.colore} strokeWidth={2.5} strokeDasharray={v.tratteggio} />}
+          </svg>
+          {v.nome}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function scala(valori: number[], passo: number): [number, number] {
+  const lo = Math.floor(Math.min(...valori) / passo) * passo, hi = Math.ceil(Math.max(...valori) / passo) * passo;
+  return hi > lo ? [lo, hi] : [lo - passo, hi + passo];
+}
+
+function GraficoLivello({ righe, notaIntervallo }: { righe: Storico["livello"]; notaIntervallo: string }) {
+  const W = 1000, H = 300, ml = 50, mr = 20, mt = 16, mb = 36;
+  const xs = righe.map((r) => r.stagione);
+  const passo = 0.25;
+  const [lo, hi] = scala(righe.flatMap((r) => [r.gol_osservati, r.gol_attesi_calendario, ...r.gol_indice_95]), passo);
+  const X = (s: number) => ml + ((s - xs[0]) / Math.max(1, xs[xs.length - 1] - xs[0])) * (W - ml - mr);
+  const Y = (v: number) => mt + (1 - (v - lo) / (hi - lo)) * (H - mt - mb);
+  const linea = (pts: { x: number; y: number }[]) => pts.map((p, i) => `${i ? "L" : "M"}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join("");
+  const serie: Serie[] = [
+    { nome: "gol a forze medie (livello μ)", colore: "#a78bfa", tratteggio: "6 4", punti: righe.map((r) => ({ x: r.stagione, y: r.gol_indice })) },
+    { nome: "attesi sul calendario", colore: "#22d3ee", punti: righe.map((r) => ({ x: r.stagione, y: r.gol_attesi_calendario })) },
+    { nome: "osservati", colore: "#f8fafc", punti: righe.map((r) => ({ x: r.stagione, y: r.gol_osservati })), pallini: true },
+  ];
+  const banda = righe.map((r) => `${X(r.stagione)},${Y(r.gol_indice_95[1])}`).join(" L") + " L" +
+    righe.slice().reverse().map((r) => `${X(r.stagione)},${Y(r.gol_indice_95[0])}`).join(" L");
+  return (
+    <div className="rounded-2xl bg-slate-900/50 border border-slate-700 p-5 mb-6">
+      <h3 className="text-xl font-semibold text-white mb-2">Livello dei gol per stagione</h3>
+      <Legenda voci={[
+        { nome: "osservati al 90'", colore: "#f8fafc" },
+        { nome: "attesi sul calendario (in campione)", colore: "#22d3ee" },
+        { nome: "gol a forze medie, in casa (livello μ)", colore: "#a78bfa", tratteggio: "6 4" },
+        { nome: `${notaIntervallo} (μ ± 1,96 SE)`, colore: "#a78bfa", area: true },
+      ]} />
+      <AssiStagioni xs={xs} lo={lo} hi={hi} passo={passo} W={W} H={H} ml={ml} mr={mr} mt={mt} mb={mb} fmt={(v) => v.toFixed(2)}>
+        <path d={"M" + banda + "Z"} fill="#a78bfa" fillOpacity={0.15} stroke="none" />
+        {serie.map((s) => (
+          <g key={s.nome}>
+            <path d={linea(s.punti)} fill="none" stroke={s.colore} strokeWidth={s.pallini ? 1.5 : 2.5} strokeDasharray={s.tratteggio}
+              strokeOpacity={s.pallini ? 0.6 : 1} />
+            {s.pallini && s.punti.map((p) => <circle key={p.x} cx={X(p.x)} cy={Y(p.y)} r={4} fill={s.colore} />)}
+          </g>
+        ))}
+      </AssiStagioni>
+      <div className="text-xs text-slate-500 mt-1">
+        Gol a partita al 90' (partite con il 90' noto). Gli attesi sul calendario usano le forze stimate di ogni partita;
+        i gol a forze medie misurano il livello della lega (μ) al netto del calendario. La banda è μ ± 1,96 errori standard trasformato in gol con la stessa funzione: {notaIntervallo}.
+      </div>
+    </div>
+  );
+}
+
+function GraficoSupplementari({ righe }: { righe: Storico["supplementari"] }) {
+  const W = 1000, H = 300, ml = 50, mr = 20, mt = 16, mb = 36;
+  const xs = righe.map((r) => r.stagione);
+  const massimo = Math.max(...righe.flatMap((r) => [r.osservati, r.attesi_con_eta, r.attesi_eta_zero]));
+  const passo = massimo > 40 ? 10 : 5;
+  const hi = Math.ceil(massimo / passo) * passo || passo, lo = 0;
+  const X = (s: number) => ml + ((s - xs[0]) / Math.max(1, xs[xs.length - 1] - xs[0])) * (W - ml - mr);
+  const Y = (v: number) => mt + (1 - (v - lo) / (hi - lo)) * (H - mt - mb);
+  const linea = (f: (r: Storico["supplementari"][number]) => number) =>
+    righe.map((r, i) => `${i ? "L" : "M"}${X(r.stagione).toFixed(1)},${Y(f(r)).toFixed(1)}`).join("");
+  const larg = Math.min(36, ((W - ml - mr) / Math.max(1, xs.length)) * 0.55);
+  return (
+    <div className="rounded-2xl bg-slate-900/50 border border-slate-700 p-5 mb-6">
+      <h3 className="text-xl font-semibold text-white mb-2">Supplementari per stagione</h3>
+      <Legenda voci={[
+        { nome: "osservati", colore: "#94a3b8", barra: true },
+        { nome: "attesi con η (in campione)", colore: "#22d3ee" },
+        { nome: "attesi senza η (η = 0)", colore: "#fbbf24", tratteggio: "6 4" },
+      ]} />
+      <AssiStagioni xs={xs} lo={lo} hi={hi} passo={passo} W={W} H={H} ml={ml} mr={mr} mt={mt} mb={mb} fmt={(v) => v.toFixed(0)}>
+        {righe.map((r) => (
+          <g key={r.stagione}>
+            <rect x={X(r.stagione) - larg / 2} y={Y(r.osservati)} width={larg} height={Y(0) - Y(r.osservati)}
+              fill="#94a3b8" fillOpacity={0.55} rx={3} />
+            <title>{`S${r.stagione}: osservati ${r.osservati}, attesi con η ${r.attesi_con_eta.toFixed(1)}, senza η ${r.attesi_eta_zero.toFixed(1)} (${r.partite} partite che possono andare ai supplementari)`}</title>
+          </g>
+        ))}
+        <path d={linea((r) => r.attesi_eta_zero)} fill="none" stroke="#fbbf24" strokeWidth={2.5} strokeDasharray="6 4" />
+        <path d={linea((r) => r.attesi_con_eta)} fill="none" stroke="#22d3ee" strokeWidth={2.5} />
+        {righe.map((r) => <circle key={r.stagione} cx={X(r.stagione)} cy={Y(r.attesi_con_eta)} r={3} fill="#22d3ee" />)}
+      </AssiStagioni>
+      <div className="text-xs text-slate-500 mt-1">
+        Partite a eliminazione che possono andare ai supplementari (gara secca o ritorno). η è il termine sulle celle
+        che mandano ai supplementari (x − y = d), le parità cercate nelle eliminazioni; senza η: stessa stima con η = 0,
+        a medie invariate.
+      </div>
+    </div>
+  );
 }

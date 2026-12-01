@@ -9,8 +9,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from sqlalchemy import (
-    BigInteger, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, MetaData,
-    PrimaryKeyConstraint, Table, Text, bindparam, create_engine, func, insert, text,
+    BigInteger, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, MetaData,
+    PrimaryKeyConstraint, Table, Text, bindparam, create_engine, false, func, insert, text,
 )
 from sqlalchemy.engine import Engine
 import pandas as pd
@@ -867,6 +867,9 @@ stagioni_sotto_test = Table(
     Column("nota", Text),
     Column("disattivata", DateTime(timezone=True)),
     Column("valutazione", Text),            # report che ha permesso la disattivazione
+    # migration 012: frequenze e storico nascosti per tutte le stagioni; si
+    # accende mentre la stagione è sotto test e finisce con la disattivazione
+    Column("autore_cieco", Boolean, nullable=False, server_default=false()),
 )
 
 # Posizione corrente dei cursori della distribuzione (una riga). Gli endpoint
@@ -969,6 +972,9 @@ def _ensure_deriva(conn) -> None:
                    if conn.dialect.name == "postgresql" else "")
         conn.execute(text("ALTER TABLE deriva_stagioni ADD COLUMN cursore_richiamo DOUBLE PRECISION "
                           "NOT NULL DEFAULT 1" + vincolo))
+    # migration 012: autore in cieco sulla stagione sotto test
+    if "autore_cieco" not in {c["name"] for c in inspect(conn).get_columns("stagioni_sotto_test")}:
+        conn.execute(text("ALTER TABLE stagioni_sotto_test ADD COLUMN autore_cieco BOOLEAN NOT NULL DEFAULT FALSE"))
     if conn.dialect.name == "postgresql":
         conn.exec_driver_sql(SQL_DERIVA_POSTGRES)
     _deriva_verificata.add(conn.engine)
@@ -1255,22 +1261,43 @@ def partite_simulate_da(stagione: int) -> dict[int, int]:
 # ── Stagione sotto test (migration 010) ──────────────────────────────────────
 
 def stagione_sotto_test() -> dict | None:
-    """La stagione sotto test attiva ({id, stagione, attivata, nota}) o None."""
+    """La stagione sotto test attiva ({id, stagione, attivata, nota,
+    autore_cieco}) o None."""
     with _connessione() as conn:
         _ensure_forze_tables(conn)
-        r = conn.execute(text("SELECT id, stagione, attivata, nota FROM stagioni_sotto_test "
+        r = conn.execute(text("SELECT id, stagione, attivata, nota, autore_cieco FROM stagioni_sotto_test "
                               "WHERE disattivata IS NULL ORDER BY id DESC")).mappings().first()
-        return None if r is None else dict(r)
+        if r is None:
+            return None
+        out = dict(r)
+        out["autore_cieco"] = bool(out["autore_cieco"])
+        return out
 
 
-def attiva_sotto_test(stagione: int, nota: str | None = None) -> int:
+def attiva_sotto_test(stagione: int, nota: str | None = None, autore_cieco: bool = False) -> int:
     with _connessione() as conn:
         _ensure_forze_tables(conn)
         attiva = conn.execute(text("SELECT stagione FROM stagioni_sotto_test WHERE disattivata IS NULL")).scalar()
         if attiva is not None:
             raise ValueError(f"la stagione {attiva} è già sotto test: disattivala prima (dopo la valutazione)")
-        return int(conn.execute(insert(stagioni_sotto_test).values(stagione=stagione, nota=nota))
+        return int(conn.execute(insert(stagioni_sotto_test).values(stagione=stagione, nota=nota,
+                                                                    autore_cieco=autore_cieco))
                    .inserted_primary_key[0])
+
+
+def accendi_autore_cieco(stagione: int) -> None:
+    """Autore in cieco sulla stagione sotto test attiva. Non si spegne: finisce
+    con la disattivazione (dopo la valutazione)."""
+    with _connessione() as conn:
+        _ensure_forze_tables(conn)
+        n = conn.execute(text("UPDATE stagioni_sotto_test SET autore_cieco = TRUE "
+                              "WHERE disattivata IS NULL AND stagione = :s AND NOT autore_cieco"),
+                         {"s": stagione}).rowcount
+        if n != 1:
+            gia = conn.execute(text("SELECT COUNT(*) FROM stagioni_sotto_test WHERE disattivata IS NULL "
+                                    "AND stagione = :s AND autore_cieco"), {"s": stagione}).scalar()
+            if not gia:
+                raise ValueError(f"la stagione {stagione} non è sotto test")
 
 
 def disattiva_sotto_test(stagione: int, valutazione: str) -> None:

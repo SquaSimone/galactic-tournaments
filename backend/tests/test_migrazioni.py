@@ -85,12 +85,12 @@ def test_backup_obbligatorio(tmp_path):
 
 def test_le_migration_sono_quelle_del_repo():
     nomi = [p.name for p in M.file_migrazioni()]
-    assert nomi[0].startswith("001_") and nomi[-1] == "011_richiamo_forze.sql" and len(nomi) == 11
+    assert nomi[0].startswith("001_") and nomi[-1] == "012_autore_cieco.sql" and len(nomi) == 12
 
 
 @pytest.mark.skipif(os.getenv("SIM_TEST_PG") != "1", reason="richiede Postgres (SIM_TEST_PG=1)")
 def test_un_db_nuovo_si_costruisce_con_il_comando(tmp_path):
-    """Schema temporaneo vuoto: `applica` esegue 001–011, le registra, e lo
+    """Schema temporaneo vuoto: `applica` esegue 001–012, le registra, e lo
     schema risulta completo; una seconda esecuzione non fa niente; un file
     registrato e poi cambiato viene rifiutato. Lo schema si cancella alla fine."""
     nome = f"mig_{uuid.uuid4().hex[:8]}"
@@ -120,7 +120,7 @@ def test_un_db_nuovo_si_costruisce_con_il_comando(tmp_path):
 
 @pytest.mark.skipif(os.getenv("SIM_TEST_LIVE") != "1", reason="richiede il DB vero (SIM_TEST_LIVE=1)")
 def test_il_db_vero_ha_lo_schema_completo():
-    """Sola lettura: tutte le tabelle e colonne di 001–011 ci sono."""
+    """Sola lettura: tutte le tabelle e colonne di 001–012 ci sono."""
     eng = create_engine(os.environ["DATABASE_URL"])
     with eng.connect() as c:
         assert db.mancanze_schema(c) == []

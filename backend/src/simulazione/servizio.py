@@ -114,6 +114,23 @@ def controlla_visibile(stagione: int) -> None:
             f"python -m src.simulazione.sotto_test disattiva --stagione {t['stagione']} --valutazione <report>.")
 
 
+class AutoreInCieco(PermissionError):
+    """Autore in cieco sulla stagione sotto test: frequenze dei punteggi e
+    storico nascosti per tutte le stagioni (403)."""
+
+
+def controlla_non_cieco() -> None:
+    """Per le viste che rivelano lo stile dei punteggi (frequenze osservate
+    contro attese, storico): con l'autore in cieco sono chiuse per ogni stagione."""
+    t = db.stagione_sotto_test()
+    if t is not None and t.get("autore_cieco"):
+        raise AutoreInCieco(
+            f"Autore in cieco: la stagione {t['stagione']} è sotto test e l'autore non deve vedere lo stile dei "
+            "punteggi prima di averla finita. Frequenze osservate contro attese e storico sono nascosti per tutte "
+            "le stagioni finché la valutazione non è fatta (poi la stagione si disattiva con "
+            f"python -m src.simulazione.sotto_test disattiva --stagione {t['stagione']} --valutazione <report>).")
+
+
 def chiave_partita(stagione: int, competizione: str, giornata: str, casa: int, trasferta: int) -> str:
     return json.dumps(["partita", stagione, competizione, giornata, casa, trasferta], ensure_ascii=False)
 

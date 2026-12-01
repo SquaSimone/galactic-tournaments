@@ -112,3 +112,80 @@ def test_migrazione_010_su_postgres():
         c.execute(text("INSERT INTO stagioni_sotto_test (stagione) VALUES (15)"))             # nuova attiva
         tx.rollback()
     e.dispose()
+
+
+# ── Autore in cieco (migration 012) ──────────────────────────────────────────
+
+def _cieco(fn, *a):
+    codice, dettaglio = _codice(fn, *a)
+    assert codice == 403 and dettaglio.get("autore_cieco") and "Autore in cieco" in dettaglio["messaggio"]
+
+
+def test_autore_cieco_chiude_frequenze_e_storico_per_ogni_stagione(mondo, tmp_path):
+    prima = db.righe_partite()
+    sotto_test.main(["attiva", "--stagione", "13", "--nota", "prova"])
+    assert db.stagione_sotto_test()["autore_cieco"] is False
+    assert P.tabella_frequenze(12)["stagione"] == 12 and P.storico()["esclusa_da"] == 13   # come ora
+    sotto_test.main(["cieco", "--stagione", "13"])
+    assert db.stagione_sotto_test()["autore_cieco"] is True
+    assert P.stato_pannello()["sotto_test"]["autore_cieco"] is True
+    for s in (1, 5, 12, 13, 14):
+        _cieco(P.tabella_frequenze, s)
+    _cieco(P.storico)
+    sotto_test.main(["cieco", "--stagione", "13"])                    # già acceso: niente di nuovo
+    with pytest.raises(ValueError, match="non è sotto test"):
+        db.accendi_autore_cieco(12)
+    assert P.leggi_forze_stagione(12)["stagione"] == 12                 # il resto del pannello come prima
+    # finisce con la disattivazione (dopo la valutazione)
+    rep = tmp_path / "report.json"
+    rep.write_text(json.dumps({"stagione": 13, "metriche": {}}), encoding="utf-8")
+    sotto_test.main(["disattiva", "--stagione", "13", "--valutazione", str(rep)])
+    assert P.tabella_frequenze(12)["stagione"] == 12 and P.storico()["esclusa_da"] is None
+    assert db.righe_partite() == prima
+
+
+def test_autore_cieco_all_attivazione(mondo):
+    sotto_test.main(["attiva", "--stagione", "13", "--autore-cieco"])
+    _cieco(P.storico)
+    _cieco(P.tabella_frequenze, 3)
+
+
+@pytest.mark.skipif(os.getenv("SIM_TEST_PG") != "1", reason="richiede Postgres (SIM_TEST_PG=1)")
+def test_migrazione_012_su_postgres():
+    """autore_cieco: si accende solo su una riga attiva, non si spegne, resta
+    invariato alla chiusura; il resto del registro come in 010."""
+    e = create_engine(os.environ["DATABASE_URL"])
+    with e.connect() as c:
+        tx = c.begin()
+        c.execute(text("CREATE SCHEMA sim_test012"))
+        c.execute(text("SET LOCAL search_path TO sim_test012"))
+        c.exec_driver_sql((MIGRAZIONI / "010_stagioni_sotto_test.sql").read_text(encoding="utf-8"))
+        vecchia = c.execute(text("INSERT INTO stagioni_sotto_test (stagione, nota) VALUES (13, 'x') "
+                                 "RETURNING id")).scalar()
+        c.execute(text(f"UPDATE stagioni_sotto_test SET disattivata = CURRENT_TIMESTAMP, valutazione = 'r.json' "
+                       f"WHERE id = {vecchia}"))
+        sid = c.execute(text("INSERT INTO stagioni_sotto_test (stagione, nota) VALUES (14, 'y') RETURNING id")).scalar()
+        for _ in range(2):                                           # idempotente
+            c.exec_driver_sql((MIGRAZIONI / "012_autore_cieco.sql").read_text(encoding="utf-8"))
+        assert c.execute(text(f"SELECT autore_cieco FROM stagioni_sotto_test WHERE id = {sid}")).scalar() is False
+
+        def rifiutata(sql, eccezione=InternalError):
+            sp = c.begin_nested()
+            with pytest.raises(eccezione):
+                c.execute(text(sql))
+            sp.rollback()
+
+        rifiutata(f"UPDATE stagioni_sotto_test SET autore_cieco = TRUE WHERE id = {vecchia}")   # riga chiusa
+        rifiutata(f"UPDATE stagioni_sotto_test SET autore_cieco = TRUE, nota = 'z' WHERE id = {sid}")
+        c.execute(text(f"UPDATE stagioni_sotto_test SET autore_cieco = TRUE WHERE id = {sid}"))   # acceso
+        rifiutata(f"UPDATE stagioni_sotto_test SET autore_cieco = FALSE WHERE id = {sid}")      # non si spegne
+        rifiutata(f"UPDATE stagioni_sotto_test SET disattivata = CURRENT_TIMESTAMP, valutazione = 'r.json', "
+                  f"autore_cieco = FALSE WHERE id = {sid}")
+        rifiutata(f"UPDATE stagioni_sotto_test SET stagione = 15 WHERE id = {sid}")
+        rifiutata(f"DELETE FROM stagioni_sotto_test WHERE id = {sid}")
+        c.execute(text(f"UPDATE stagioni_sotto_test SET disattivata = CURRENT_TIMESTAMP, valutazione = 'r.json' "
+                       f"WHERE id = {sid}"))                                                   # chiusura ammessa
+        assert c.execute(text(f"SELECT autore_cieco FROM stagioni_sotto_test WHERE id = {sid}")).scalar() is True
+        rifiutata(f"UPDATE stagioni_sotto_test SET valutazione = 'altro' WHERE id = {sid}")   # poi immutabile
+        tx.rollback()
+    e.dispose()

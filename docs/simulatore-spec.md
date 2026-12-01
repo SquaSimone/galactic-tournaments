@@ -1783,3 +1783,27 @@ per byte prima e dopo.
 Gli endpoint di lettura calcolano ogni ranking una volta per richiesta
 (`_RankingLettura`, nessuno stato fra richieste): l'albo d'oro passa da 239
 calcoli del ranking a 28, lo storico della Cup da 150 a 27.
+
+### 10.22 Pannello, fase 4: storico e autore in cieco (01/12/2026)
+
+**Storico.** `GET /api/pannello/storico`, sola lettura, dai dati di
+`export_grafici.calcola` con la stima corrente: livello dei gol per stagione
+(osservati, attesi sul calendario, gol a forze medie) e supplementari per
+stagione (osservati, attesi con η e con η = 0). Attesi in campione, e la
+pagina lo dice. La stagione sotto test e le successive sono escluse dai dati
+e dagli attesi; la risposta dichiara `esclusa_da`. Intervallo del livello:
+exp(μ ± 1,96·SE) trasformato in gol con la stessa funzione dei gol a forze
+medie, cioè incertezza della stima del livello, non variabilità della
+stagione. Il grafico delle forze resta uno solo, "Storia della forza" (forze
+effettive del simulatore): fino all'ultima stagione stimata coincidono con la
+stima pura, dopo comprendono le stagioni generate e le correzioni a mano.
+I CSV di `export_grafici.esporta` non cambiano.
+
+**Autore in cieco** (migration 012, `stagioni_sotto_test.autore_cieco`). Con
+il campo acceso sulla stagione sotto test, `/api/pannello/frequenze` e
+`/api/pannello/storico` rispondono 403 per tutte le stagioni, e il pannello
+mostra un avviso al loro posto: rivelano lo stile dei punteggi. Si accende
+con `python -m src.simulazione.sotto_test cieco --stagione N` (o
+`attiva --autore-cieco`); il registro lo lascia solo accendere su una riga
+attiva, mai spegnere, e resta invariato alla chiusura: finisce con la
+disattivazione, dopo la valutazione.

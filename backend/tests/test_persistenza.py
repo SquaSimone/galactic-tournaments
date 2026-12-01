@@ -234,7 +234,7 @@ def test_migrazioni_coincidono_con_le_tabelle_runtime(stima, rec):
         c.execute(text("SET LOCAL search_path TO sim_mig"))
         for f in ("001_init.sql", "003_squadre.sql", "004_forze_squadra.sql", "005_stima_corrente.sql",
                   "006_partite_origine.sql", "007_simulazioni.sql", "008_deriva.sql", "010_stagioni_sotto_test.sql",
-                  "011_richiamo_forze.sql"):
+                  "011_richiamo_forze.sql", "012_autore_cieco.sql"):
             c.exec_driver_sql((MIGRAZIONI / f).read_text(encoding="utf-8"))
         for tab in (stime_modello, forze_squadra, stima_corrente, simulazioni, tentativi, estrazioni_deriva,
                     deriva_stagioni, impostazioni_simulatore, stagioni_sotto_test):

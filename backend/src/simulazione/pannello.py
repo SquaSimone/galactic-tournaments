@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import src.db as db
-from src.simulazione import servizio
+from src.simulazione import export_grafici, servizio
 from src.simulazione.dati import carica_partite, rotazione_formazioni
 from src.simulazione.dinamico import forma_rotazione
 from src.squadre import RegistroSquadre
@@ -365,7 +365,7 @@ def stato_pannello():
         "ultima_stagione_stimata": ris.ultima_stimata,
         "stagioni": stagioni,
         "sotto_test": None if t is None else {"stagione": t["stagione"], "attivata": str(t["attivata"]),
-                                              "nota": t["nota"]},
+                                              "nota": t["nota"], "autore_cieco": t["autore_cieco"]},
         "deriva": {"sigma_componente": ris.sigma, "neutro": servizio.CURSORE_DERIVA_NEUTRO,
                    "massimo": servizio.CURSORE_DERIVA_MAX},
         "livello": ris.livello,
@@ -392,6 +392,47 @@ def storia_forze():
                                               "provenienza": r["provenienza"][q]})
     return {"stagioni": stagioni, "nascoste_da": None if t is None else t["stagione"],
             "squadre": [{"id": q, "nome": reg.nome_di(q), "forze": v} for q, v in sorted(squadre.items())]}
+
+
+# ── Pannello, fase 4: lo storico ─────────────────────────────────────────────
+
+NOTA_STORICO = ("Attesi in campione: calcolati con la stima corrente sulle stesse partite da cui è stimata. "
+                "Descrivono l'adattamento del modello, non sono previsioni.")
+
+
+NOTA_INTERVALLO_LIVELLO = "incertezza della stima del livello, non variabilità della stagione"
+
+
+def _non_cieco() -> None:
+    try:
+        servizio.controlla_non_cieco()
+    except servizio.AutoreInCieco as e:
+        raise HTTPException(403, {"messaggio": str(e), "autore_cieco": True})
+
+
+@router.get("/api/pannello/storico")
+def storico():
+    """Livello dei gol e supplementari per stagione, dai dati di export_grafici
+    con la stima corrente. Sola lettura. La stagione sotto test e le successive
+    sono escluse dai dati e dagli attesi; con l'autore in cieco, 403."""
+    _non_cieco()
+    rec = db.leggi_stima()
+    if rec is None:
+        _errore("nessuna stima salvata")
+    t = db.stagione_sotto_test()
+    fino_a = None if t is None else int(t["stagione"])
+    c = export_grafici.calcola(int(rec["id"]), fino_a=fino_a, champions=False, squadre=False)
+    tab = c["tabelle"]
+    livello = [{"stagione": s, "partite": n, "gol_osservati": oss, "gol_attesi_calendario": cal,
+                "gol_indice": ind, "gol_indice_95": list(i95)}
+               for (s, n, oss, _mu, _se, ind, cal), i95 in zip(tab["livello_gol.csv"][1], c["livello_95"])]
+    supplementari = [{"stagione": s, "partite": n, "osservati": et, "attesi_con_eta": a, "attesi_eta_zero": a0,
+                      "rigori_osservati": po, "rigori_attesi": pa}
+                     for s, n, et, a, a0, po, pa in tab["supplementari_stagione.csv"][1]]
+    return {"stima": {"id": c["stima_id"]}, "in_campione": True, "nota": NOTA_STORICO,
+            "stagioni": c["stagioni"], "esclusa_da": fino_a,
+            "livello": livello, "nota_intervallo_livello": NOTA_INTERVALLO_LIVELLO,
+            "supplementari": supplementari}
 
 
 ESTRAZIONI_ANTEPRIMA = 400
@@ -520,6 +561,7 @@ def tabella_frequenze(stagione: int, conteggi: float = 1.0, scarto: float = 1.0,
     differenza, banda del caso, osservate. Nessuna scrittura. `stima`: id di
     una stima salvata (predefinita: la corrente), per forme e forze."""
     from src.simulazione import frequenze as F
+    _non_cieco()
     _visibile(stagione)
     c = {"conteggi": conteggi, "scarto": scarto, "eliminazioni": eliminazioni}
     if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in c.values()):

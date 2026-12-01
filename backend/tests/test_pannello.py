@@ -61,6 +61,7 @@ def test_ogni_endpoint_del_pannello_lascia_partite_identiche(mondo):
         (("/api/impostazioni/simulatore", "GET"), None),
         (("/api/pannello/stato", "GET"), None),
         (("/api/pannello/storia", "GET"), None),
+        (("/api/pannello/storico", "GET"), None),
         (("/api/pannello/anteprima-deriva", "GET"), 14),
         (("/api/pannello/frequenze", "GET"), 12),
     ]

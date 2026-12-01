@@ -66,9 +66,14 @@ def giornate_ricostruibili(P: list, idx: list) -> dict[tuple, bool]:
     return out
 
 
-def esporta(stima_id: int, uscita: Path) -> dict:
-    uscita = Path(uscita)
-    uscita.mkdir(parents=True, exist_ok=True)
+def calcola(stima_id: int, fino_a: int | None = None, champions: bool = True, squadre: bool = True) -> dict:
+    """Le tabelle dei grafici, senza scrivere niente: {nome del file:
+    (intestazione, righe)} più i conteggi. `fino_a`: si tengono solo le
+    stagioni precedenti (una stagione sotto test e le successive restano fuori
+    dai dati e dagli attesi). `champions=False` salta la tabella della fase 1,
+    `squadre=False` quella per squadra. `livello_95`: per stagione, i gol a
+    forze medie agli estremi di μ ± 1,96 SE (incertezza della stima del
+    livello, non variabilità della stagione)."""
     reg = RegistroSquadre.da_file()
     rec = db.leggi_stima(stima_id)
     if rec is None:
@@ -78,7 +83,8 @@ def esporta(stima_id: int, uscita: Path) -> dict:
     modello0 = modello.con_cursori(1.0, 1.0, 0.0)
     r_et, kappa = d["supplementari"]["r"], d["supplementari"]["kappa_tie"]
     st = carica_partite(db.leggi_partite_per_stima().to_dict("records"))
-    P = [p for p in st.partite if p.stagione in stima.stagioni]
+    tenute = [(i, s) for i, s in enumerate(stima.stagioni) if fino_a is None or s < fino_a]
+    P = [p for p in st.partite if p.stagione in {s for _, s in tenute}]
     st.partite = P
     ctx = Contesto.dallo_storico(st)
     lam = np.array([stima.medie_partita(p)[:2] for p in P])
@@ -96,20 +102,26 @@ def esporta(stima_id: int, uscita: Path) -> dict:
     def tabelle(mod, m):
         return mod.con_supporto(Y).tabella(lc[m], lt[m], ctx.sotto(m))
 
-    conteggi = {}
+    uscite = {}
 
-    righe = []
-    for i, s in enumerate(stima.stagioni):
+    def gol_forze_medie(mu: float) -> float:
+        """Gol di una partita fra squadre medie, in casa, al livello μ."""
+        return math.exp(mu + stima.h_att) + math.exp(mu - stima.h_dif)
+
+    righe, livello_95 = [], []
+    for i, s in tenute:
         m = (stag == s) & noto
         mu = float(stima.mu[i])
-        righe.append([s, int(m.sum()), float(np.mean(x[m] + y[m])), mu, float(math.sqrt(stima.cov[i, i])),
-                      math.exp(mu + stima.h_att) + math.exp(mu - stima.h_dif), float(np.mean(lc[m] + lt[m]))])
-    conteggi["livello_gol.csv"] = _scrivi(uscita, "livello_gol.csv", [
+        se = float(math.sqrt(stima.cov[i, i]))
+        righe.append([s, int(m.sum()), float(np.mean(x[m] + y[m])), mu, se,
+                      gol_forze_medie(mu), float(np.mean(lc[m] + lt[m]))])
+        livello_95.append((gol_forze_medie(mu - 1.96 * se), gol_forze_medie(mu + 1.96 * se)))
+    uscite["livello_gol.csv"] = ([
         "stagione", "partite", "gol_90_osservati_media", "mu_stimato_in_campione", "mu_err_std",
         "gol_indice_in_campione", "gol_attesi_calendario_in_campione"], righe)
 
-    righe = []
-    for si, s in enumerate(stima.stagioni):
+    righe, ids = [], []
+    for si, s in (tenute if squadre else []):
         for j, q in enumerate(stima.squadre):
             casa = (stag == s) & noto & (casa_id == q)
             fuori = (stag == s) & noto & (trasf_id == q)
@@ -124,9 +136,11 @@ def esporta(stima_id: int, uscita: Path) -> dict:
                           float((lc[casa].sum() + lt[fuori].sum()) / n) if n else nan,
                           float((lt[casa].sum() + lc[fuori].sum()) / n) if n else nan,
                           float(stima.att[si, j] + stima.dif[si, j]), float(math.sqrt(v @ stima.cov @ v))])
-    conteggi["squadre_stagioni.csv"] = _scrivi(uscita, "squadre_stagioni.csv", [
+            ids.append(int(q))
+    if squadre:
+        uscite["squadre_stagioni.csv"] = ([
         "squadra", "stagione", "partite", "gol_fatti_media", "gol_subiti_media", "attesi_fatti_media_in_campione",
-        "attesi_subiti_media_in_campione", "forza_in_campione", "forza_err_std"], righe)
+            "attesi_subiti_media_in_campione", "forza_in_campione", "forza_err_std"], righe)
 
     ko = ctx.tipo != NESSUNO
     lg = np.array([math.lgamma(v + 1) for v in g])
@@ -146,13 +160,13 @@ def esporta(stima_id: int, uscita: Path) -> dict:
     pen_oss = np.array([p.risultato.rigori is not None for p in P])[ko]
     righe = [[s, int((sk == s).sum()), int(et_oss[sk == s].sum()), float(pet[sk == s].sum()),
               float(pet0[sk == s].sum()), int(pen_oss[sk == s].sum()), float(pen[sk == s].sum())]
-             for s in stima.stagioni]
-    conteggi["supplementari_stagione.csv"] = _scrivi(uscita, "supplementari_stagione.csv", [
+             for _, s in tenute]
+    uscite["supplementari_stagione.csv"] = ([
         "stagione", "partite_che_possono_andare_ai_supplementari", "supplementari_osservati",
         "supplementari_attesi_con_eta_in_campione", "supplementari_attesi_eta_zero_in_campione",
         "rigori_osservati", "rigori_attesi_in_campione"], righe)
 
-    f1 = [i for i, p in enumerate(P) if rotazione_formazioni(p.competizione, p.giornata)]
+    f1 = [i for i, p in enumerate(P) if champions and rotazione_formazioni(p.competizione, p.giornata)]
     ok = giornate_ricostruibili(P, f1)
     stagioni_ok = sorted({s for (s, _), v in ok.items() if v and all(w for (t, _), w in ok.items() if t == s)})
     idx = [i for i in f1 if P[i].stagione in stagioni_ok]
@@ -171,12 +185,23 @@ def esporta(stima_id: int, uscita: Path) -> dict:
             righe.append([p.stagione, reg.nome_di(p.trasferta), gior, b, a, float(lt[i]), float(lc[i]),
                           3 if b > a else 1 if a == b else 0, float(3 * ps[n] + pp[n])])
         righe.sort(key=lambda r: (r[0], r[1], r[2]))
-    conteggi["champions_fase1_giornate.csv"] = _scrivi(uscita, "champions_fase1_giornate.csv", [
-        "stagione", "squadra", "giornata", "gol_fatti", "gol_subiti", "attesi_fatti_in_campione",
-        "attesi_subiti_in_campione", "punti", "punti_attesi_in_campione"], righe)
+    if champions:
+        uscite["champions_fase1_giornate.csv"] = ([
+            "stagione", "squadra", "giornata", "gol_fatti", "gol_subiti", "attesi_fatti_in_campione",
+            "attesi_subiti_in_campione", "punti", "punti_attesi_in_campione"], righe)
 
-    return {"stima_id": int(rec["id"]), "righe": conteggi, "partite_lette": len(P),
-            "partite_90_noto": int(noto.sum()), "stagioni_giornate_champions": stagioni_ok}
+    return {"stima_id": int(rec["id"]), "stagioni": [s for _, s in tenute], "tabelle": uscite, "livello_95": livello_95,
+            "squadre_id": ids, "partite_lette": len(P), "partite_90_noto": int(noto.sum()),
+            "stagioni_giornate_champions": stagioni_ok}
+
+
+def esporta(stima_id: int, uscita: Path) -> dict:
+    uscita = Path(uscita)
+    uscita.mkdir(parents=True, exist_ok=True)
+    c = calcola(stima_id)
+    conteggi = {nome: _scrivi(uscita, nome, intest, righe) for nome, (intest, righe) in c["tabelle"].items()}
+    return {"stima_id": c["stima_id"], "righe": conteggi, "partite_lette": c["partite_lette"],
+            "partite_90_noto": c["partite_90_noto"], "stagioni_giornate_champions": c["stagioni_giornate_champions"]}
 
 
 def main(argv=None):
