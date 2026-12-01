@@ -468,26 +468,45 @@ def _simulate(pred, valuta) -> list[dict]:
     return [statistiche(pred, X[s], Yy[s], E[s], Pn[s], valuta) for s in range(len(X))]
 
 
+SD_NULLA = 1e-9                       # sotto questa soglia la deviazione standard è nulla
+NON_CALCOLABILE = "non calcolabile: deviazione standard nulla"
+
+
+def _z_o_nulla(riga: dict, campo: str, scarto: float, se: float) -> None:
+    """Scrive la z in riga[campo]; con deviazione standard nulla scrive None e
+    la nota in riga["nota_" + campo], senza dividere."""
+    if se > SD_NULLA:
+        riga[campo] = scarto / se
+    else:
+        riga[campo] = None
+        riga["nota_" + campo] = NON_CALCOLABILE
+
+
 def _tabella_classi(oss: dict | None, sim: list[dict]) -> dict:
     nomi = [f"classe {c}" for c in CLASSI]
     S = np.array([[s[k] for k in nomi] for s in sim], float)
     m, sd = S.mean(0), S.std(0, ddof=1)
-    z2_sim = (((S - m) / sd) ** 2).sum(1)
+    attive = sd > SD_NULLA                   # classi mai variate nelle simulate: senza z
+    z2_sim = _sigma2(S, sd, m)
     out = {"test": "secondario, descrittivo", "attese": dict(zip(CLASSI, m.round(1).tolist())),
            "sd": dict(zip(CLASSI, sd.round(2).tolist())),
            "chi2_sim_95": float(np.percentile(z2_sim, 95))}
+    if not attive.all():
+        out["nota_z"] = {c: NON_CALCOLABILE for c, a in zip(CLASSI, attive) if not a}
     if oss is not None:
         o = np.array([oss[k] for k in nomi], float)
-        z = (o - m) / sd
-        z2 = float((z ** 2).sum())
-        out.update({"osservate": dict(zip(CLASSI, o.astype(int).tolist())), "z": dict(zip(CLASSI, z.round(2).tolist())),
+        z = np.full(len(CLASSI), np.nan)
+        z[attive] = (o[attive] - m[attive]) / sd[attive]
+        z2 = float(_sigma2(o[None, :], sd, m)[0])
+        out.update({"osservate": dict(zip(CLASSI, o.astype(int).tolist())),
+                    "z": {c: (v if a else None) for c, v, a in zip(CLASSI, z.round(2).tolist(), attive)},
                     "somma_z2": z2, "p": float(np.mean(z2_sim >= z2)),
                     "fallimento": None})          # secondario: descrittivo, non decide
     return out
 
 
 def _sigma2(D: np.ndarray, sd: np.ndarray, m: np.ndarray) -> np.ndarray:
-    attive = sd > 1e-9                       # classi determinate dal totale (0-0, 1-0, oltre 5): escluse
+    attive = sd > SD_NULLA                   # classi determinate dal totale (0-0, 1-0, oltre 5): escluse
     return (((D[:, attive] - m[attive]) / sd[attive]) ** 2).sum(axis=1)
 
 
@@ -581,10 +600,11 @@ def report(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alterna
     if pred["segnale_rot"] is not None and "rotazione_residuo_favorito" in righe:
         se = righe["rotazione_residuo_favorito"]["se_attesa_una_stagione"]
         righe["rotazione_residuo_favorito"]["segnale_senza_rotazione"] = pred["segnale_rot"]
-        righe["rotazione_residuo_favorito"]["z_atteso_senza_rotazione"] = pred["segnale_rot"] / se
+        _z_o_nulla(righe["rotazione_residuo_favorito"], "z_atteso_senza_rotazione", pred["segnale_rot"], se)
     se_et = righe["supplementari"]["se_attesa_una_stagione"]
     righe["supplementari"]["attesi_con_eta_0"] = float(pred["q_et0"].sum())
-    righe["supplementari"]["z_atteso_senza_eta"] = float((pred["q_et0"].sum() - pred["q_et"].sum()) / se_et)
+    _z_o_nulla(righe["supplementari"], "z_atteso_senza_eta",
+               float(pred["q_et0"].sum() - pred["q_et"].sum()), se_et)
     oss_xy = (x, y) if cal.osservate else None
     out = {"protocollo": cong["protocollo"], "stagione": cong["stagione"], "stima_id": cong["stima_id"],
            "partite": len(P), "partite_90_noto": int(valuta.sum()), "ritorni_esclusi": cal.escluse,

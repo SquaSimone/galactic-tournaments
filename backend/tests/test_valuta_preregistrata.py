@@ -2,6 +2,7 @@
 legge solo partite manuali, verifica la stima congelata, non riscrive un
 congelamento, e gira a secco su una stagione già giocata."""
 import json
+import warnings
 
 import pytest
 
@@ -98,8 +99,26 @@ def test_protocollo_s15_silver_a_parte_e_ipotesi(mondo, tmp_path):
     V.main(["congela", "--stagione", "12", "--file", str(f), "--estrazioni", "2"])
     assert json.loads(f.read_text(encoding="utf-8"))["protocollo"] == "preregistrazione-s15-1"
     out_f = tmp_path / "report.json"
-    V.main(["valuta", "--stagione", "12", "--file", str(f), "--uscita", str(out_f)])
-    out = json.loads(out_f.read_text(encoding="utf-8"))
+    # Le 6 partite di Silver Cup del test sono solo di girone e poche: nessuna
+    # eliminazione (SE dei supplementari 0) e classi dei punteggi mai uscite
+    # nelle stagioni simulate (sd 0). Quelle z valgono null con la nota, senza
+    # divisioni: nessuna avvertenza.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        V.main(["valuta", "--stagione", "12", "--file", str(f), "--uscita", str(out_f)])
+    testo = out_f.read_text(encoding="utf-8")
+    assert "NaN" not in testo and "Infinity" not in testo
+    out = json.loads(testo)
+    sup = out["silver_cup"]["metriche"]["supplementari"]
+    assert sup["z_atteso_senza_eta"] is None and sup["nota_z_atteso_senza_eta"] == V.NON_CALCOLABILE
+    tab = out["silver_cup"]["tabella_punteggi"]
+    nulle = [c for c, v in tab["z"].items() if v is None]
+    assert nulle and tab["nota_z"] == {c: V.NON_CALCOLABILE for c in nulle}
+    assert all(tab["sd"][c] == 0 for c in nulle) and all(tab["sd"][c] > 0 for c in tab["z"] if c not in nulle)
+    for blocco in (out, out["sensibilita_tutte_le_partite"]):          # qui tutto calcolabile
+        assert "nota_z" not in blocco["tabella_punteggi"]
+        assert None not in blocco["tabella_punteggi"]["z"].values()
+        assert isinstance(blocco["metriche"]["supplementari"]["z_atteso_senza_eta"], float)
     assert out["silver_cup"]["partite"] == 6                          # (la 12 del campione ha 3 righe vuote)
     assert out["sensibilita_tutte_le_partite"]["partite"] == out["partite"] + 6
     assert all(r.get("fallimento") is None for r in out["silver_cup"]["metriche"].values())
