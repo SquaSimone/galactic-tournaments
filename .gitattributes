@@ -1,2 +1,4 @@
 # Script eseguiti in Linux (container): sempre LF
 *.sh text eol=lf
+# Migration: sempre LF (il registro ne salva l'impronta; vedi src/migrazioni.py)
+db/migrations/*.sql text eol=lf

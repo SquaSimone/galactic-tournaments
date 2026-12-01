@@ -15,7 +15,10 @@ nella sua transazione, e li registra in `migrazioni_applicate` (nome, SHA-256,
 data). Le migration sono idempotenti: su un DB costruito prima di questo
 registro (dall'init del container o dalle vecchie creazioni a runtime) la prima
 esecuzione le riapplica senza effetti e le registra. Un file già registrato e
-poi cambiato è un errore: una migration applicata non si riscrive.
+poi cambiato è un errore: una migration applicata non si riscrive. L'impronta
+si calcola sul testo con i fine riga normalizzati a LF; un valore registrato
+vale se corrisponde alla versione LF o CRLF dello stesso testo (un checkout
+che riscrive i fine riga non è un cambiamento).
 Prima di applicare serve un backup recente (meno di 24 ore), indicato per
 percorso: il comando non lo fa da sé, perché il container dell'app non ha
 pg_dump. Solo Postgres.
@@ -52,8 +55,22 @@ def file_migrazioni(cartella: Path = CARTELLA) -> list[Path]:
     return f
 
 
+def _testo_lf(p: Path) -> bytes:
+    return p.read_bytes().replace(b"\r\n", b"\n")
+
+
 def _sha(p: Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+    """Impronta registrata: SHA-256 del testo con i fine riga normalizzati a LF,
+    così un checkout che riscrive i fine riga non cambia la migration."""
+    return hashlib.sha256(_testo_lf(p)).hexdigest()
+
+
+def _impronte_valide(p: Path) -> set[str]:
+    """Un valore registrato è valido se è l'impronta della versione LF o CRLF
+    dello stesso testo (le registrazioni fatte prima della normalizzazione
+    contengono i byte com'erano sul disco, per esempio la 008 in CRLF)."""
+    lf = _testo_lf(p)
+    return {hashlib.sha256(lf).hexdigest(), hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()}
 
 
 def registrate(conn) -> dict[str, str]:
@@ -67,9 +84,8 @@ def stato(conn, cartella: Path = CARTELLA) -> list[dict]:
     reg = registrate(conn)
     out = []
     for p in file_migrazioni(cartella):
-        sha = _sha(p)
         out.append({"nome": p.name, "registrata": p.name in reg,
-                    "modificata_dopo": p.name in reg and reg[p.name] != sha})
+                    "modificata_dopo": p.name in reg and reg[p.name] not in _impronte_valide(p)})
     return out
 
 

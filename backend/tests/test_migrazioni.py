@@ -1,5 +1,6 @@
 """Migration solo esplicite: l'avvio e le richieste non applicano DDL;
 src.migrazioni costruisce un DB nuovo e registra ciò che applica."""
+import hashlib
 import os
 import shutil
 import time
@@ -146,6 +147,58 @@ def test_inizializza_volume_nuovo_e_db_esistente():
             c.execute(text("DELETE FROM migrazioni_applicate WHERE nome = '011_richiamo_forze.sql'"))
         with pytest.raises(M.MigrazioneNonPossibile, match="applica --backup"):
             M.inizializza(eng)
+    finally:
+        eng.dispose()
+        with base.begin() as c:
+            c.execute(text(f"DROP SCHEMA {nome} CASCADE"))
+        base.dispose()
+
+
+def test_impronta_indipendente_dal_fine_riga(tmp_path):
+    """Lo stesso testo in LF e in CRLF ha la stessa impronta e vale contro una
+    registrazione fatta con l'una o l'altra; un cambiamento vero no."""
+    lf, crlf = tmp_path / "lf.sql", tmp_path / "crlf.sql"
+    testo = b"-- prova\nALTER TABLE t ADD COLUMN IF NOT EXISTS c INTEGER;\n"
+    lf.write_bytes(testo)
+    crlf.write_bytes(testo.replace(b"\n", b"\r\n"))
+    assert M._sha(lf) == M._sha(crlf) == hashlib.sha256(testo).hexdigest()
+    registrata_crlf = hashlib.sha256(crlf.read_bytes()).hexdigest()           # come la 008
+    assert registrata_crlf in M._impronte_valide(lf) and M._sha(lf) in M._impronte_valide(crlf)
+    cambiato = tmp_path / "cambiato.sql"
+    cambiato.write_bytes(testo.replace(b"INTEGER", b"TEXT"))
+    assert not ({M._sha(lf), registrata_crlf} & M._impronte_valide(cambiato))
+
+
+@pytest.mark.skipif(os.getenv("SIM_TEST_PG") != "1", reason="richiede Postgres (SIM_TEST_PG=1)")
+def test_checkout_che_riscrive_i_fine_riga(tmp_path):
+    """Schema temporaneo: migration applicate da file LF (e una registrata con
+    i byte CRLF, come la 008 vera); riscritte tutte in CRLF restano invariate e
+    `applica` non fa niente; tornate in LF idem; un cambiamento vero si rifiuta."""
+    nome = f"eol_{uuid.uuid4().hex[:8]}"
+    base = create_engine(os.environ["DATABASE_URL"])
+    with base.begin() as c:
+        c.execute(text(f"CREATE SCHEMA {nome}"))
+    eng = create_engine(os.environ["DATABASE_URL"], connect_args={"options": f"-csearch_path={nome}"})
+    copia = tmp_path / "migrazioni"
+    shutil.copytree(M.CARTELLA, copia)
+    try:
+        M.applica(eng, copia)
+        otto = copia / "008_deriva.sql"
+        with eng.begin() as c:                                        # registrazione vecchia, byte CRLF
+            c.execute(text("UPDATE migrazioni_applicate SET sha256 = :s WHERE nome = '008_deriva.sql'"),
+                      {"s": hashlib.sha256(otto.read_bytes().replace(b"\r\n", b"\n")
+                                           .replace(b"\n", b"\r\n")).hexdigest()})
+        for converti in (lambda b: b.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"),   # checkout CRLF
+                         lambda b: b.replace(b"\r\n", b"\n")):                          # e di nuovo LF
+            for f in copia.glob("*.sql"):
+                f.write_bytes(converti(f.read_bytes()))
+            assert all(v["registrata"] and not v["modificata_dopo"] for v in M.stato_engine(eng, copia))
+            assert M.applica(eng, copia) == []
+            assert "niente da fare" in M.inizializza(eng, copia)
+        f = copia / "012_autore_cieco.sql"
+        f.write_bytes(f.read_bytes() + b"-- cambiata\n")
+        with pytest.raises(M.MigrazioneNonPossibile, match="non si riscrive"):
+            M.applica(eng, copia)
     finally:
         eng.dispose()
         with base.begin() as c:
