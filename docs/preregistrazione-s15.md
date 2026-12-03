@@ -138,9 +138,104 @@ In chat e nei terminali che l'autore vede: solo hash e righe di stato.
 
 - Allegato degli attesi, versione provvisoria (calendario della S14, stima 6):
   commit `999b32e`, SHA-256 `ef57b5331539e144b1cf9301f6d42af48f6779db54ff9a25f485708e7f77f016`.
-- Da compilare al congelamento: commit del codice, stima e impronta, SHA-256 del
-  file di congelamento, calendario al congelamento (conteggi), commit e SHA-256
-  dell'allegato degli attesi definitivo.
+- Congelamento il 02/12/2026: `docs/preregistrazione/s15-congelamento.json`,
+  SHA-256 `1f290b2246ca30030e861c44f3f9769de9c5f83194a75fea96802fc01a12e0cc`,
+  registrato in `congelamenti` (id 3). Stima 6 (impronta nel file di
+  congelamento), 1000 estrazioni. Codice: commit `964d780`, senza modifiche non
+  committate; `valuta_preregistrata.py` SHA-256
+  `a5a6f135eb0e7b4d50f56565b06f452ffd0950ec63a20cc85fc6bd3938d70665`.
+- Calendario al congelamento: 436 partite della S15 senza risultati (fase a
+  classifica della Galactic League 144, turno 1 della Galactic Cup 4, gironi
+  della Kings League 108, fase 1 della Galactic Champions Cup 180; righe con id
+  fino a 21096). S15 sotto test con autore in cieco (migration 012).
+- Allegato degli attesi, versione definitiva (calendario al congelamento più i
+  turni mancanti presi dalla S14; calcolata il 03/12/2026 senza risultati e
+  senza le righe generate dopo il congelamento): nello stesso commit del file
+  di congelamento e di questa nota, SHA-256
+  `f12bb340910c8320d9ae11a8b93987ddf55c289a2f8dd332a936a8a77037190d`.
+
+### Deviazione dal protocollo: congelamento committato dopo i dati
+
+**Cosa è successo.** Il congelamento è stato calcolato e registrato prima
+della S15, ma il file non è stato committato in git prima dei dati: il commit
+aspettava un OK separato, e nel frattempo Simone ha cominciato a scrivere la
+stagione. L'allegato definitivo degli attesi è stato calcolato dopo l'inizio
+della scrittura (il primo calcolo del 02/12 si era interrotto), sul
+calendario ricostruito al congelamento.
+
+**Prova del momento del congelamento.** Registro `congelamenti`, id 3, creato
+2026-12-01 23:07:25 UTC, `file_sha256`
+`1f290b2246ca30030e861c44f3f9769de9c5f83194a75fea96802fc01a12e0cc`, uguale al
+file. La tabella è protetta dal trigger della migration 009 (righe non
+cancellabili né riscrivibili). L'impronta della stima 6,
+`ba645fb13af28c061b0ce7304843b781992087623573cff9d6386795e4ad2f07`, è
+registrata nella stessa riga ed è invariata; da quella registrazione la stima
+è protetta dallo stesso trigger (non si modifica né si cancella).
+
+**Prova di indipendenza dai dati.** File di congelamento e allegato
+definitivo rigenerati con il codice di 964d780, a un thread:
+
+- sul DB con la S15 completa: file di congelamento e allegato identici byte
+  per byte;
+- su una copia del DB con la S15 ridotta alle 436 righe dei calendari
+  iniziali senza risultati: file di congelamento identico byte per byte;
+  allegato identico con le righe nello stesso ordine del DB vero (vedi
+  "Ordine delle righe").
+
+Gli input sono committati prima dei dati (protocollo, codice) o registrati
+prima dei dati (stima 6 con impronta).
+
+**Cronologia.**
+
+- Calendari iniziali della S15 generati da Simone, senza risultati (436
+  righe, come nel file di congelamento): la sera dell'1/12/2026, comunque
+  prima del congelamento (la conferma in chat è arrivata a ridosso della
+  mezzanotte).
+- Congelamento registrato il 2/12/2026 alle 00:07 ora italiana (registro
+  `congelamenti`, id 3).
+- Primo risultato della S15 scritto da Simone il 3/12/2026, dopo la conferma
+  del congelamento.
+
+**Dichiarazione dell'autore.** Simone conferma (in chat, 3/12/2026) che il
+primo risultato della S15 è stato scritto da lui il 3/12/2026, dopo la
+conferma del congelamento.
+
+**Limite dichiarato.** Il timestamp del registro è prodotto dal DB, non da un
+servizio esterno: la garanzia è forte per un progetto personale, non
+assoluta.
+
+**Ordine delle righe.** Sulla copia del DB con la S15 senza risultati il
+file di congelamento è uscito identico, l'allegato no (72 campi in tutti i
+blocchi). Causa: `db.leggi_partite_per_stima` legge senza `ORDER BY`, quindi
+nell'ordine fisico della tabella, che nella copia è diverso (ripristino e
+aggiornamento delle righe); l'ordine delle partite decide quale estrazione
+casuale va a quale partita. Il calendario non porta risultati
+(`PartitaCalendario.risultato` sempre vuoto). Prova che poteva fallire:
+l'allegato ricalcolato sulla copia senza risultati, con le righe nello stesso
+ordine fisico del DB vero (solo gli id), è identico byte per byte. L'indipendenza
+dai risultati della S15 è dimostrata; la differenza dipendeva solo
+dall'ordine fisico delle righe.
+
+**Robustezza all'ordine (fissata prima della valutazione).** L'ordine fisico
+delle righe dipende anche dall'ordine in cui sono stati scritti i risultati.
+
+- Valutazione ufficiale: codice fissato (`valuta_preregistrata.py` di
+  2910834, invariato in 964d780; il resto di 964d780), sul DB vero, a un
+  thread: la configurazione che riproduce l'allegato byte per byte. Report in
+  `docs/preregistrazione/s15-valutazione.json`.
+- Controllo di robustezza: la stessa valutazione con le partite in ordine di
+  id e con 5 permutazioni casuali dell'ordine delle righe, semi 15001, 15002,
+  15003, 15004, 15005 (`numpy.random.default_rng(seme).permutation`). Per
+  ogni esecuzione solo l'esito di ogni metrica decisiva (passa o fallisce),
+  in `docs/preregistrazione/s15-robustezza.json`.
+- Metriche decisive: gol a partita al 90', forma condizionata al totale (test
+  principale), log-score contro A e contro B, DSS contro A e contro B, tutte
+  sul test principale (Silver Cup esclusa).
+- Regola: se tutte le esecuzioni (ufficiale compresa) danno la stessa
+  decisione su una metrica, l'esito di quella metrica è robusto. Se una
+  metrica cambia decisione fra esecuzioni, è dichiarata "al limite,
+  dipendente dal rumore Monte Carlo" e non conta né come superata né come
+  fallita.
 
 ## 10. Esito
 

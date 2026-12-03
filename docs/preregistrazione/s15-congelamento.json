@@ -1,0 +1,88 @@
+{
+  "protocollo": "preregistrazione-s15-1",
+  "stagione": 15,
+  "stagione_base": 14,
+  "commit": "964d78042bc5423cfd3f0b0804705d8b7cdd4ed4",
+  "modifiche_non_committate": false,
+  "sorgente_valutazione_sha256": "a5a6f135eb0e7b4d50f56565b06f452ffd0950ec63a20cc85fc6bd3938d70665",
+  "stima_id": 6,
+  "stima_impronta": "ba645fb13af28c061b0ce7304843b781992087623573cff9d6386795e4ad2f07",
+  "stima_versione_modello": "dinamico-2",
+  "dataset": {
+    "righe": 8264,
+    "sha256": "48b461e391d9215501c1a8237f6dc32072ebc9bd2a2b9b8bea93fc67ca46b3f5"
+  },
+  "distribuzione": {
+    "versione": "congiunta-2",
+    "nomi": [
+      "gamma_2_casa",
+      "gamma_3_casa",
+      "gamma_4_casa",
+      "gamma_5_casa",
+      "gamma_2_trasf",
+      "gamma_3_trasf",
+      "gamma_4_trasf",
+      "gamma_5_trasf",
+      "psi_|1|",
+      "psi_+2",
+      "psi_+3",
+      "psi_>=+4",
+      "psi_-2",
+      "psi_-3",
+      "psi_<=-4",
+      "eta_eliminazioni"
+    ],
+    "parametri": [
+      -0.2741066845627621,
+      -0.8616599699149912,
+      -1.4306663955193877,
+      -2.705185016233465,
+      -0.44517599208651565,
+      -0.6530227046838986,
+      -1.534960777651918,
+      -2.4992573507106086,
+      0.03455441651958081,
+      0.2544492561764474,
+      0.1865146326522972,
+      -0.39264902080587755,
+      0.6437720362105461,
+      0.20346140388731443,
+      -0.8132908123262097,
+      0.3422474760944791
+    ],
+    "r_supplementari": 0.5277317254647476,
+    "kappa_tie": 0.3119363631548229
+  },
+  "cursori": {
+    "conteggi": 1.0,
+    "scarto": 1.0,
+    "eliminazioni": 1.0
+  },
+  "deriva": {
+    "s": 0.03,
+    "phi": 0.7210304737685258,
+    "sigma_componente": 0.025474053984234097,
+    "rho": 0.9976,
+    "sigma_forza": 0.03602575263312824,
+    "sigma_stile": 0.003981937335442098,
+    "cursore_richiamo": 1.0,
+    "funzione": "servizio.passo_assi"
+  },
+  "livello": {
+    "mu_medio": 0.43227519248511675,
+    "tau": 0.06001304649123858,
+    "rho": 0.6,
+    "sigma": 0.04801043719299086
+  },
+  "motore": {
+    "versione_forma": "congiunta-2",
+    "versione_parser": "1",
+    "soglia_bordo": 1e-14,
+    "p_rigori_casa": 0.5,
+    "supporto": 40
+  },
+  "estrazioni": 1000,
+  "stagioni_per_estrazione": 2,
+  "seme": 20261120,
+  "numpy": "2.4.6"
+}

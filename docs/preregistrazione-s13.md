@@ -258,6 +258,19 @@ stagioni simulate dall'alternativa con le stesse medie):
    e commit del report, qualunque sia l'esito.
 6. Solo dopo, eventuali nuove stime o modifiche al modello.
 
+**Correzione di procedura (03/12/2026, dopo la deviazione della S15).** Il
+commit del congelamento fa parte del comando di congelamento e non aspetta
+un OK separato: `congela`, registrazione, attesi definitivi e commit sono un
+unico passo. L'autore comincia a scrivere la stagione solo dopo aver ricevuto
+l'hash di quel commit.
+
+**Correzione di procedura (03/12/2026): ordine delle partite.** Dai
+prossimi protocolli, una nuova versione del codice: `ORDER BY id` nella
+lettura delle partite e un ordinamento canonico del calendario, così il Monte
+Carlo non dipende dall'ordine fisico delle righe nel DB (che cambia con il
+ripristino e con l'ordine in cui si scrivono i risultati). Non vale per la
+S15, valutata con il codice fissato (sezione 9 del protocollo s15-1).
+
 ## 5. Prova a secco sulla S12
 
 Lo script è stato provato sulla S12 con la stima corrente (base S11, stessa
