@@ -2440,6 +2440,38 @@ def get_classifica_champions_cup(stagione: int, fase: int = 1):
     return {"stagione": stagione, "fase": fase, "classifica": records}
 
 
+@app.get("/api/silver-cup/classifica")
+def get_classifica_silver_cup(stagione: int):
+    """
+    Classifiche dei 3 gironi della Galactic Silver Cup (dalla stagione 15),
+    con un campo 'colore' per ogni squadra, come la fase 2 della Champions:
+      1ª, 2ª                         → verde, verde_chiaro (agli ottavi)
+      3ª fra le 2 migliori terze     → verde_chiaro (agli ottavi)
+      altre 3ª, 4ª                   → arancione (eliminate)
+    Le terze si ordinano come nel generatore degli ottavi (stesso spareggio).
+    """
+    df = leggi_partite(stagione)
+    if df.empty:
+        return {"stagione": stagione, "classifica": []}
+    df_cl = estrattore.costruisci_classifica_galactic_silver_cup(df)
+    if df_cl is None or len(df_cl) == 0:
+        return {"stagione": stagione, "classifica": []}
+    records = _df_to_records(df_cl)
+    terze = estrattore.costruisci_classifica_terze_galactic_silver_cup(df, _cumulato_tiebreak_map(stagione))
+    top_terze = set(terze.head(2)["SQUADRA"]) if terze is not None and len(terze) > 0 else set()
+    for r in records:
+        pos = r["Posizione"]
+        if pos == 1:
+            r["colore"] = "verde"
+        elif pos == 2:
+            r["colore"] = "verde_chiaro"
+        elif pos == 3:
+            r["colore"] = "verde_chiaro" if r["SQUADRA"] in top_terze else "arancione"
+        else:
+            r["colore"] = "arancione"
+    return {"stagione": stagione, "classifica": records}
+
+
 def _calcola_raggiungimenti(competizione: str, stages: dict,
                             finale_giornata: str, sort_keys: list,
                             filter_key: str) -> list:

@@ -532,3 +532,21 @@ def test_correzione_a_mano_nella_champions_verifica_la_silver(s13):
     assert db.righe_partite(13, SILVER) == []
     assert {"stagione": 13, "competizioni_azzerate": [SILVER], "da": "gironi"} in out["invalidato"]
     assert db.righe_partite(13, "intergalactic supercup") == [] and db.righe_partite(13, "cup of 10") == []
+
+
+def test_classifica_dei_gironi_per_la_vista_fasi(s13):
+    """GET /api/silver-cup/classifica: 3 gironi da 4 con i colori della vista
+    fasi; le squadre colorate come qualificate sono esattamente quelle degli
+    ottavi che vengono dalla Silver (prime, seconde, 2 migliori terze)."""
+    righe = main.get_classifica_silver_cup(13)["classifica"]
+    assert len(righe) == 12 and sorted({r["Girone"] for r in righe}) == ["Girone A", "Girone B", "Girone C"]
+    col = {r["SQUADRA"]: r["colore"] for r in righe}
+    pos = {r["SQUADRA"]: r["Posizione"] for r in righe}
+    assert [pos[q] for q, c in col.items() if c == "verde"] == [1, 1, 1]
+    passano = {q for q, c in col.items() if c in ("verde", "verde_chiaro")}
+    assert len(passano) == 8 and sorted(pos[q] for q in passano) == [1, 1, 1, 2, 2, 2, 3, 3]
+    assert all(pos[q] in (3, 4) for q, c in col.items() if c == "arancione")
+    df = main.leggi_partite(13)
+    negli_ottavi = {q for coppia in main._tabellone_silver_ottavi(13, df) for q in coppia}
+    assert passano <= negli_ottavi and not (set(col) - passano) & negli_ottavi
+    assert main.get_classifica_silver_cup(12)["classifica"] == []       # prima non c'era

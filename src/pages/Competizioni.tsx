@@ -1097,7 +1097,7 @@ type KingsClassificaRow = ClassificaRow & {
 
 type ChampionsClassificaRow = ClassificaRow & {
   Girone: string;
-  colore: "verde" | "arancione" | "neutro";
+  colore: "verde" | "verde_chiaro" | "arancione" | "neutro";
 };
 
 /** Drill-down: partite raggruppate per giornata, con collapsibili. */
@@ -1123,20 +1123,23 @@ function MatchesView({
   const isGalacticCup = compKey === "galactic cup";
   const isKingsLeague = compKey === "Kings League";
   const isChampionsCup = compKey === "galactic champions cup";
+  const isSilverCup = compKey === "galactic silver cup";
   const hasExcelView =
-    isGalacticLeague || isGalacticCup || isKingsLeague || isChampionsCup;
+    isGalacticLeague || isGalacticCup || isKingsLeague || isChampionsCup || isSilverCup;
   const toggleActive = isGalacticCup
     ? "bg-amber-500/20 text-amber-200"
     : isKingsLeague
       ? "bg-purple-500/20 text-purple-200"
       : isChampionsCup
         ? "bg-emerald-500/20 text-emerald-200"
-        : "bg-sky-500/20 text-sky-200";
+        : isSilverCup
+          ? "bg-zinc-400/20 text-zinc-100"
+          : "bg-sky-500/20 text-sky-200";
   const excelLabel = isGalacticCup
     ? "Vista tabellone"
     : isKingsLeague
       ? "Vista classifica"
-      : isChampionsCup
+      : isChampionsCup || isSilverCup
         ? "Vista fasi"
         : "Vista Excel";
 
@@ -1179,6 +1182,8 @@ function MatchesView({
   const [championsFase1, setChampionsFase1] = useState<ChampionsClassificaRow[]>([]);
   const [championsFase2, setChampionsFase2] = useState<ChampionsClassificaRow[]>([]);
   const [championsLoading, setChampionsLoading] = useState(false);
+  const [silverGironi, setSilverGironi] = useState<ChampionsClassificaRow[]>([]);
+  const [silverLoading, setSilverLoading] = useState(false);
 
   // Suddividi giornate in fase a gironi (Giornata 1-8) e fase eliminazione
   const leagueGiornate = useMemo(
@@ -1236,6 +1241,17 @@ function MatchesView({
       })
       .finally(() => setChampionsLoading(false));
   }, [isChampionsCup, viewMode, stagione]);
+
+  // Carica le classifiche dei gironi della Silver Cup in vista fasi
+  useEffect(() => {
+    if (!isSilverCup || viewMode !== "excel") return;
+    setSilverLoading(true);
+    fetch(`${API_URL}/silver-cup/classifica?stagione=${stagione}`)
+      .then((r) => r.json())
+      .then((d) => setSilverGironi(d.classifica || []))
+      .catch(() => setSilverGironi([]))
+      .finally(() => setSilverLoading(false));
+  }, [isSilverCup, viewMode, stagione]);
 
   return (
     <div>
@@ -1329,6 +1345,9 @@ function MatchesView({
           partite={partite}
           loading={loading || championsLoading}
         />
+      ) : /* ── VISTA FASI (Galactic Silver Cup) ────────────────── */
+      isSilverCup && viewMode === "excel" ? (
+        <SilverCupView gironi={silverGironi} partite={partite} loading={loading || silverLoading} />
       ) : loading ? (
         <div className="text-center text-slate-400 py-16">Caricamento partite…</div>
       ) : partite.length === 0 ? (
@@ -1988,6 +2007,56 @@ function ChampionsCupView({
   );
 }
 
+/** Vista fasi della Galactic Silver Cup: gironi e fase finale (gare secche). */
+function SilverCupView({
+  gironi,
+  partite,
+  loading,
+}: {
+  gironi: ChampionsClassificaRow[];
+  partite: Partita[];
+  loading: boolean;
+}) {
+  const haFaseFinale = useMemo(
+    () => partite.some((p) => SILVER_ROUNDS.some((r) => r.single === p.giornata)),
+    [partite],
+  );
+
+  if (loading) {
+    return <div className="text-center text-slate-400 py-16">Caricamento…</div>;
+  }
+  if (gironi.length === 0 && !haFaseFinale) {
+    return (
+      <div className="text-center text-slate-400 py-16">
+        Classifiche non disponibili per questa stagione
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-10">
+      {gironi.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-xl font-bold text-zinc-200">Gironi</h3>
+          <ChampionsGironiGrid rows={gironi} />
+          <div className="text-[10px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+            <span><span className="inline-block w-3 h-3 align-middle bg-emerald-600/40 mr-1"></span>1ª — agli ottavi</span>
+            <span><span className="inline-block w-3 h-3 align-middle bg-emerald-400/25 mr-1"></span>2ª · 2 migliori terze — agli ottavi</span>
+            <span><span className="inline-block w-3 h-3 align-middle bg-orange-600/40 mr-1"></span>4ª · peggior terza — eliminate</span>
+          </div>
+        </div>
+      )}
+
+      {haFaseFinale && (
+        <div className="space-y-3">
+          <h3 className="text-xl font-bold text-zinc-200">Fase finale — Tabellone</h3>
+          <LeagueBracket partite={partite} rounds={SILVER_ROUNDS} accentText="text-zinc-200" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Vista "Excel" della Galactic League: classifica + una giornata alla volta. */
 function ExcelLeagueView({
   classifica,
@@ -2260,6 +2329,14 @@ const CHAMPIONS_FASE3_ROUNDS: RoundConfig[] = [
   { label: "Quarti",     single: "Fase 3 - Quarti di Finale" },
   { label: "Semifinale", single: "Fase 3 - Semifinale" },
   { label: "Finale",     single: "Fase 3 - Finale" },
+];
+
+/** Fase finale della Galactic Silver Cup: tutte gare secche. */
+const SILVER_ROUNDS: RoundConfig[] = [
+  { label: "Ottavi",     single: "Galactic Silver Cup - Ottavi di Finale" },
+  { label: "Quarti",     single: "Galactic Silver Cup - Quarti di Finale" },
+  { label: "Semifinale", single: "Galactic Silver Cup - Semifinale" },
+  { label: "Finale",     single: "Galactic Silver Cup - Finale" },
 ];
 
 function buildBracket(partite: Partita[], roundsCfg: RoundConfig[]): BracketRound[] {
