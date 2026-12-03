@@ -1,0 +1,102 @@
+{
+ "protocollo": "s15-1, sezione 9, Robustezza all'ordine",
+ "codice": {
+  "valuta_preregistrata.py": "2910834",
+  "resto": "964d780 (clone fissato)",
+  "thread_blas": 1
+ },
+ "db": "galactic_tournaments (DB vero), S15 completa",
+ "esecuzioni": {
+  "ufficiale": "ordine fisico delle righe restituito dal DB",
+  "ordine_id": "righe ordinate per id",
+  "permutazione_15001": "np.random.default_rng(15001).permutation",
+  "permutazione_15002": "np.random.default_rng(15002).permutation",
+  "permutazione_15003": "np.random.default_rng(15003).permutation",
+  "permutazione_15004": "np.random.default_rng(15004).permutation",
+  "permutazione_15005": "np.random.default_rng(15005).permutation"
+ },
+ "sha256_report": {
+  "ufficiale": "95cf8b1496c598ce60665ef00c8588895d4739cb4f4a6a64be7f1e7bdfc3c213",
+  "ordine_id": "514934e14eb96e1c50900a66d5544346b8dc4fab45653f0f8a652278cea8007e",
+  "permutazione_15001": "0c85a09a9bb7d82baa2000ab0487baa6d039ef32032a38d707c54d9c9b0d1908",
+  "permutazione_15002": "4b8882ed970f0d5ac50219a12edd7eebe16a663e7614cb893f4242871f3286da",
+  "permutazione_15003": "aacfe4013942836c2efe598b9866ca509b380edc1526a21e4768078ff68ef41a",
+  "permutazione_15004": "74f52e4dd8cc91282228b1d5cc4df079a28e6e9cdb35b5de98193cf1cea0c107",
+  "permutazione_15005": "8e1479ac3cd18c73193683a551315b27ef8e05f5608a89cca69527e0472de4b4"
+ },
+ "regola": "stessa decisione in tutte le esecuzioni: robusta; decisione che cambia: al limite, dipendente dal rumore Monte Carlo, non contata né come superata né come fallita",
+ "metriche": {
+  "gol_90": {
+   "decisioni": {
+    "ufficiale": "passa",
+    "ordine_id": "passa",
+    "permutazione_15001": "passa",
+    "permutazione_15002": "passa",
+    "permutazione_15003": "passa",
+    "permutazione_15004": "passa",
+    "permutazione_15005": "passa"
+   },
+   "esito": "robusta: passa in tutte le esecuzioni"
+  },
+  "logscore_M_meno_A": {
+   "decisioni": {
+    "ufficiale": "passa",
+    "ordine_id": "passa",
+    "permutazione_15001": "passa",
+    "permutazione_15002": "passa",
+    "permutazione_15003": "passa",
+    "permutazione_15004": "passa",
+    "permutazione_15005": "passa"
+   },
+   "esito": "robusta: passa in tutte le esecuzioni"
+  },
+  "logscore_M_meno_B": {
+   "decisioni": {
+    "ufficiale": "passa",
+    "ordine_id": "passa",
+    "permutazione_15001": "passa",
+    "permutazione_15002": "passa",
+    "permutazione_15003": "passa",
+    "permutazione_15004": "passa",
+    "permutazione_15005": "passa"
+   },
+   "esito": "robusta: passa in tutte le esecuzioni"
+  },
+  "dss_A_meno_M": {
+   "decisioni": {
+    "ufficiale": "passa",
+    "ordine_id": "passa",
+    "permutazione_15001": "passa",
+    "permutazione_15002": "passa",
+    "permutazione_15003": "passa",
+    "permutazione_15004": "passa",
+    "permutazione_15005": "passa"
+   },
+   "esito": "robusta: passa in tutte le esecuzioni"
+  },
+  "dss_B_meno_M": {
+   "decisioni": {
+    "ufficiale": "passa",
+    "ordine_id": "passa",
+    "permutazione_15001": "passa",
+    "permutazione_15002": "passa",
+    "permutazione_15003": "passa",
+    "permutazione_15004": "passa",
+    "permutazione_15005": "passa"
+   },
+   "esito": "robusta: passa in tutte le esecuzioni"
+  },
+  "forma_condizionata_al_totale": {
+   "decisioni": {
+    "ufficiale": "passa",
+    "ordine_id": "passa",
+    "permutazione_15001": "passa",
+    "permutazione_15002": "passa",
+    "permutazione_15003": "passa",
+    "permutazione_15004": "passa",
+    "permutazione_15005": "passa"
+   },
+   "esito": "robusta: passa in tutte le esecuzioni"
+  }
+ }
+}

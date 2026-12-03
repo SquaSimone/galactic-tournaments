@@ -1,0 +1,637 @@
+{
+  "protocollo": "preregistrazione-s15-1",
+  "stagione": 15,
+  "stima_id": 6,
+  "partite": 591,
+  "partite_90_noto": 591,
+  "ritorni_esclusi": 0,
+  "eliminazioni": 95,
+  "fase1_champions": 180,
+  "estrazioni": 1000,
+  "stagioni_simulate": 2000,
+  "metriche": {
+    "gol_90": {
+      "media_attesa": 3.4374864636209814,
+      "mediana_attesa": 3.436548223350254,
+      "se_attesa_una_stagione": 0.1776975117174581,
+      "intervallo_95": [
+        3.0964467005076144,
+        3.785109983079526
+      ],
+      "regola": "fuori dall'intervallo predittivo al 95%",
+      "osservato": 3.439932318104907,
+      "fallimento": false,
+      "se_da_parametri": 0.16719399495431767
+    },
+    "logscore_M_meno_A": {
+      "media_attesa": 0.0003025626356083202,
+      "mediana_attesa": 0.00029878603335564317,
+      "se_attesa_una_stagione": 0.002670937489672647,
+      "intervallo_95": [
+        -0.004582481315121311,
+        0.0057610659975087936
+      ],
+      "regola": "sotto il 2,5° percentile della predittiva",
+      "osservato": 0.0011385423801007712,
+      "fallimento": false
+    },
+    "logscore_M_meno_B": {
+      "media_attesa": 0.22442376585282064,
+      "mediana_attesa": 0.22373762512686005,
+      "se_attesa_una_stagione": 0.04190826793419917,
+      "intervallo_95": [
+        0.14280217822387714,
+        0.30695674192678984
+      ],
+      "regola": "sotto il 2,5° percentile della predittiva",
+      "osservato": 0.22721618101575528,
+      "fallimento": false
+    },
+    "dss_A_meno_M": {
+      "media_attesa": 0.0005551263190472319,
+      "mediana_attesa": 0.0005605790298045999,
+      "se_attesa_una_stagione": 0.005326775947211682,
+      "intervallo_95": [
+        -0.009668167558630382,
+        0.010633498438566182
+      ],
+      "regola": "sotto il 2,5° percentile della predittiva",
+      "osservato": 0.0007652998402402349,
+      "fallimento": false
+    },
+    "dss_B_meno_M": {
+      "media_attesa": 0.5067725746797148,
+      "mediana_attesa": 0.5024149117247825,
+      "se_attesa_una_stagione": 0.1023637311162069,
+      "intervallo_95": [
+        0.31473941188467375,
+        0.7149574315924963
+      ],
+      "regola": "sotto il 2,5° percentile della predittiva",
+      "osservato": 0.5258608376018044,
+      "fallimento": false
+    },
+    "rotazione_residuo_favorito": {
+      "media_attesa": 0.0011679223506907413,
+      "mediana_attesa": 0.001962366795135178,
+      "se_attesa_una_stagione": 0.12780786790487,
+      "intervallo_95": [
+        -0.2424820776493093,
+        0.25751792235069076
+      ],
+      "regola": "controllo di massima: riportato, non decide",
+      "osservato": -0.0980376332048648,
+      "fallimento": null,
+      "segnale_senza_rotazione": 0.16625671376576803,
+      "z_atteso_senza_rotazione": 1.3008331684987993
+    },
+    "supplementari": {
+      "media_attesa": 21.948,
+      "mediana_attesa": 22.0,
+      "se_attesa_una_stagione": 4.1437762295665,
+      "intervallo_95": [
+        14.0,
+        30.0
+      ],
+      "regola": "controllo di massima: riportato, non decide",
+      "osservato": 18,
+      "fallimento": null,
+      "attesi_con_eta_0": 17.22425292418837,
+      "z_atteso_senza_eta": -1.1387092523221953
+    },
+    "rigori": {
+      "media_attesa": 7.146,
+      "mediana_attesa": 7.0,
+      "se_attesa_una_stagione": 2.6533382939329515,
+      "intervallo_95": [
+        3.0,
+        13.0
+      ],
+      "regola": "controllo di massima: riportato, non decide",
+      "osservato": 7,
+      "fallimento": null
+    }
+  },
+  "tabella_punteggi": {
+    "test": "secondario, descrittivo",
+    "attese": {
+      "0-0": 9.9,
+      "1-0": 47.7,
+      "2-0": 70.1,
+      "2-1": 93.1,
+      "3-1": 87.7,
+      "1-1": 52.5,
+      "2-2": 36.0,
+      "oltre 5 gol": 61.2
+    },
+    "sd": {
+      "0-0": 3.84,
+      "1-0": 9.97,
+      "2-0": 10.01,
+      "2-1": 9.39,
+      "3-1": 9.39,
+      "1-1": 8.43,
+      "2-2": 5.93,
+      "oltre 5 gol": 14.02
+    },
+    "chi2_sim_95": 18.524669571214357,
+    "osservate": {
+      "0-0": 14,
+      "1-0": 40,
+      "2-0": 81,
+      "2-1": 106,
+      "3-1": 82,
+      "1-1": 50,
+      "2-2": 27,
+      "oltre 5 gol": 73
+    },
+    "z": {
+      "0-0": 1.06,
+      "1-0": -0.78,
+      "2-0": 1.09,
+      "2-1": 1.37,
+      "3-1": -0.6,
+      "1-1": -0.29,
+      "2-2": -1.52,
+      "oltre 5 gol": 0.85
+    },
+    "somma_z2": 8.289011056695902,
+    "p": 0.3685,
+    "fallimento": null
+  },
+  "forma_condizionata_al_totale": {
+    "test": "principale (soglia al 5%)",
+    "classi_attive": [
+      "2-0",
+      "2-1",
+      "3-1",
+      "1-1",
+      "2-2"
+    ],
+    "sd_osservati_meno_attesi": {
+      "0-0": 0.0,
+      "1-0": 0.0,
+      "2-0": 5.33,
+      "2-1": 5.13,
+      "3-1": 5.55,
+      "1-1": 5.33,
+      "2-2": 5.06,
+      "oltre 5 gol": 0.0
+    },
+    "soglia_somma_z2_95": 13.53149867890654,
+    "gradi_effettivi": 5,
+    "partite_nel_test_attese": 393.157,
+    "partite_nel_test_intervallo_95": [
+      360.975,
+      421.0
+    ],
+    "partite_nel_test": 394,
+    "osservati_meno_attesi": {
+      "0-0": 0.0,
+      "1-0": 0.0,
+      "2-0": 6.5,
+      "2-1": 4.8,
+      "3-1": 9.0,
+      "1-1": -6.5,
+      "2-2": -3.3,
+      "oltre 5 gol": 0.0
+    },
+    "somma_z2": 6.817211848921943,
+    "p": 0.242,
+    "fallimento": false
+  },
+  "logscore_M_osservato": -2.9790156695316665,
+  "test_principale": "competizioni di S13 e S14, Galactic Silver Cup esclusa",
+  "silver_cup": {
+    "protocollo": "preregistrazione-s15-1",
+    "stagione": 15,
+    "stima_id": 6,
+    "partite": 33,
+    "partite_90_noto": 33,
+    "ritorni_esclusi": 0,
+    "eliminazioni": 15,
+    "fase1_champions": 0,
+    "estrazioni": 1000,
+    "stagioni_simulate": 2000,
+    "metriche": {
+      "gol_90": {
+        "media_attesa": 3.287712121212121,
+        "mediana_attesa": 3.272727272727273,
+        "se_attesa_una_stagione": 0.30525803503878646,
+        "intervallo_95": [
+          2.696969696969697,
+          3.909090909090909
+        ],
+        "regola": "fuori dall'intervallo predittivo al 95%",
+        "osservato": 3.242424242424242,
+        "fallimento": null,
+        "se_da_parametri": 0.16752749803680753
+      },
+      "logscore_M_meno_A": {
+        "media_attesa": 0.000165832301655899,
+        "mediana_attesa": 0.0001875243954857598,
+        "se_attesa_una_stagione": 0.004982949521497659,
+        "intervallo_95": [
+          -0.00952755227830454,
+          0.010095614960186697
+        ],
+        "regola": "sotto il 2,5° percentile della predittiva",
+        "osservato": 0.0005315664213229144,
+        "fallimento": null
+      },
+      "logscore_M_meno_B": {
+        "media_attesa": 0.10606071582702549,
+        "mediana_attesa": 0.10519988531824712,
+        "se_attesa_una_stagione": 0.07986338829476045,
+        "intervallo_95": [
+          -0.04857502390646053,
+          0.26172445072429756
+        ],
+        "regola": "sotto il 2,5° percentile della predittiva",
+        "osservato": 0.14540209166290582,
+        "fallimento": null
+      },
+      "dss_A_meno_M": {
+        "media_attesa": 0.0003517500110589847,
+        "mediana_attesa": 0.0005473115222677919,
+        "se_attesa_una_stagione": 0.010170531440777397,
+        "intervallo_95": [
+          -0.020253940277557083,
+          0.020411373590401606
+        ],
+        "regola": "sotto il 2,5° percentile della predittiva",
+        "osservato": 0.0011818172625186658,
+        "fallimento": null
+      },
+      "dss_B_meno_M": {
+        "media_attesa": 0.24071099537735238,
+        "mediana_attesa": 0.23699399056000828,
+        "se_attesa_una_stagione": 0.18921501004843466,
+        "intervallo_95": [
+          -0.11573226466481583,
+          0.6325272276646592
+        ],
+        "regola": "sotto il 2,5° percentile della predittiva",
+        "osservato": 0.3109490924757676,
+        "fallimento": null
+      },
+      "supplementari": {
+        "media_attesa": 4.0425,
+        "mediana_attesa": 4.0,
+        "se_attesa_una_stagione": 1.704448979336601,
+        "intervallo_95": [
+          1.0,
+          8.0
+        ],
+        "regola": "controllo di massima: riportato, non decide",
+        "osservato": 3,
+        "fallimento": null,
+        "attesi_con_eta_0": 3.151351340195952,
+        "z_atteso_senza_eta": -0.5151885194165446
+      },
+      "rigori": {
+        "media_attesa": 1.3275,
+        "mediana_attesa": 1.0,
+        "se_attesa_una_stagione": 1.1008404402262022,
+        "intervallo_95": [
+          0.0,
+          4.0
+        ],
+        "regola": "controllo di massima: riportato, non decide",
+        "osservato": 0,
+        "fallimento": null
+      }
+    },
+    "tabella_punteggi": {
+      "test": "secondario, descrittivo",
+      "attese": {
+        "0-0": 0.7,
+        "1-0": 3.0,
+        "2-0": 3.9,
+        "2-1": 5.6,
+        "3-1": 4.7,
+        "1-1": 3.7,
+        "2-2": 2.5,
+        "oltre 5 gol": 2.9
+      },
+      "sd": {
+        "0-0": 0.85,
+        "1-0": 1.69,
+        "2-0": 1.87,
+        "2-1": 2.17,
+        "3-1": 1.96,
+        "1-1": 1.87,
+        "2-2": 1.54,
+        "oltre 5 gol": 1.69
+      },
+      "chi2_sim_95": 15.572257691517112,
+      "osservate": {
+        "0-0": 1,
+        "1-0": 2,
+        "2-0": 5,
+        "2-1": 6,
+        "3-1": 5,
+        "1-1": 3,
+        "2-2": 2,
+        "oltre 5 gol": 3
+      },
+      "z": {
+        "0-0": 0.35,
+        "1-0": -0.56,
+        "2-0": 0.59,
+        "2-1": 0.21,
+        "3-1": 0.15,
+        "1-1": -0.37,
+        "2-2": -0.3,
+        "oltre 5 gol": 0.07
+      },
+      "somma_z2": 1.0842906692213137,
+      "p": 0.9985,
+      "fallimento": null
+    },
+    "forma_condizionata_al_totale": {
+      "test": "principale (soglia al 5%)",
+      "classi_attive": [
+        "2-0",
+        "2-1",
+        "3-1",
+        "1-1",
+        "2-2"
+      ],
+      "sd_osservati_meno_attesi": {
+        "0-0": 0.0,
+        "1-0": 0.0,
+        "2-0": 1.38,
+        "2-1": 1.16,
+        "3-1": 1.31,
+        "1-1": 1.38,
+        "2-2": 1.29,
+        "oltre 5 gol": 0.0
+      },
+      "soglia_somma_z2_95": 13.127593858009828,
+      "gradi_effettivi": 5,
+      "partite_nel_test_attese": 22.59,
+      "partite_nel_test_intervallo_95": [
+        17.0,
+        28.0
+      ],
+      "partite_nel_test": 24,
+      "osservati_meno_attesi": {
+        "0-0": 0.0,
+        "1-0": 0.0,
+        "2-0": 1.0,
+        "2-1": -0.5,
+        "3-1": 0.7,
+        "1-1": -1.0,
+        "2-2": -0.3,
+        "oltre 5 gol": 0.0
+      },
+      "somma_z2": 1.5383117500632582,
+      "p": 0.818,
+      "fallimento": null
+    },
+    "logscore_M_osservato": -2.906817839844652,
+    "ipotesi_sigillate": {
+      "H1_pareggi": {
+        "direzione": "minore",
+        "mediana_attesa": 8.0,
+        "soglia_unilaterale_5": 4.0,
+        "osservato": 6,
+        "p_unilaterale": 0.3315,
+        "confermata": false
+      },
+      "H2_2-1": {
+        "direzione": "maggiore",
+        "mediana_attesa": 5.0,
+        "soglia_unilaterale_5": 9.0,
+        "osservato": 6,
+        "p_unilaterale": 0.495,
+        "confermata": false
+      }
+    },
+    "nota": "descrittivo: riportato, non decide"
+  },
+  "ipotesi_sigillate": {
+    "H1_pareggi": {
+      "direzione": "minore",
+      "mediana_attesa": 118.0,
+      "soglia_unilaterale_5": 101.0,
+      "osservato": 109,
+      "p_unilaterale": 0.21,
+      "confermata": false
+    },
+    "H2_2-1": {
+      "direzione": "maggiore",
+      "mediana_attesa": 99.0,
+      "soglia_unilaterale_5": 114.04999999999995,
+      "osservato": 112,
+      "p_unilaterale": 0.097,
+      "confermata": false
+    }
+  },
+  "sensibilita_tutte_le_partite": {
+    "protocollo": "preregistrazione-s15-1",
+    "stagione": 15,
+    "stima_id": 6,
+    "partite": 624,
+    "partite_90_noto": 624,
+    "ritorni_esclusi": 0,
+    "eliminazioni": 110,
+    "fase1_champions": 180,
+    "estrazioni": 1000,
+    "stagioni_simulate": 2000,
+    "metriche": {
+      "gol_90": {
+        "media_attesa": 3.4252508012820506,
+        "mediana_attesa": 3.4198717948717947,
+        "se_attesa_una_stagione": 0.1803702540666355,
+        "intervallo_95": [
+          3.0993589743589745,
+          3.799759615384615
+        ],
+        "regola": "fuori dall'intervallo predittivo al 95%",
+        "osservato": 3.4294871794871793,
+        "fallimento": null,
+        "se_da_parametri": 0.1665607384734027
+      },
+      "logscore_M_meno_A": {
+        "media_attesa": 0.0003555153467642779,
+        "mediana_attesa": 0.000405846156702076,
+        "se_attesa_una_stagione": 0.0031852367146549157,
+        "intervallo_95": [
+          -0.006152734678112896,
+          0.006260181797201808
+        ],
+        "regola": "sotto il 2,5° percentile della predittiva",
+        "osservato": 0.001313663498635402,
+        "fallimento": null
+      },
+      "logscore_M_meno_B": {
+        "media_attesa": 0.21834782386847923,
+        "mediana_attesa": 0.215862675697681,
+        "se_attesa_una_stagione": 0.040295703795316544,
+        "intervallo_95": [
+          0.14358308600536204,
+          0.30156119429992023
+        ],
+        "regola": "sotto il 2,5° percentile della predittiva",
+        "osservato": 0.2234892524263469,
+        "fallimento": null
+      },
+      "dss_A_meno_M": {
+        "media_attesa": 0.000681508844029968,
+        "mediana_attesa": 0.0008810820945109993,
+        "se_attesa_una_stagione": 0.006522224592949754,
+        "intervallo_95": [
+          -0.013028955446843446,
+          0.012480624428606191
+        ],
+        "regola": "sotto il 2,5° percentile della predittiva",
+        "osservato": 0.0011317618618876893,
+        "fallimento": null
+      },
+      "dss_B_meno_M": {
+        "media_attesa": 0.4942796493650074,
+        "mediana_attesa": 0.4870145476898853,
+        "se_attesa_una_stagione": 0.09847854443933428,
+        "intervallo_95": [
+          0.315521142922026,
+          0.7027411677926835
+        ],
+        "regola": "sotto il 2,5° percentile della predittiva",
+        "osservato": 0.5163919416973581,
+        "fallimento": null
+      },
+      "rotazione_residuo_favorito": {
+        "media_attesa": 0.004142586779947584,
+        "mediana_attesa": 0.0037703645577253954,
+        "se_attesa_una_stagione": 0.13115008325897504,
+        "intervallo_95": [
+          -0.25734074655338574,
+          0.26488147566883646
+        ],
+        "regola": "controllo di massima: riportato, non decide",
+        "osservato": -0.06289630210894132,
+        "fallimento": null,
+        "segnale_senza_rotazione": 0.16544532077492166,
+        "z_atteso_senza_rotazione": 1.261496116996172
+      },
+      "supplementari": {
+        "media_attesa": 26.081,
+        "mediana_attesa": 26.0,
+        "se_attesa_una_stagione": 4.470842562270372,
+        "intervallo_95": [
+          18.0,
+          35.0
+        ],
+        "regola": "controllo di massima: riportato, non decide",
+        "osservato": 21,
+        "fallimento": null,
+        "attesi_con_eta_0": 20.397897131203823,
+        "z_atteso_senza_eta": -1.2526962016007017
+      },
+      "rigori": {
+        "media_attesa": 8.6315,
+        "mediana_attesa": 9.0,
+        "se_attesa_una_stagione": 2.8357941770000084,
+        "intervallo_95": [
+          3.0,
+          14.0
+        ],
+        "regola": "controllo di massima: riportato, non decide",
+        "osservato": 7,
+        "fallimento": null
+      }
+    },
+    "tabella_punteggi": {
+      "test": "secondario, descrittivo",
+      "attese": {
+        "0-0": 10.8,
+        "1-0": 50.8,
+        "2-0": 74.1,
+        "2-1": 99.0,
+        "3-1": 92.2,
+        "1-1": 56.1,
+        "2-2": 38.5,
+        "oltre 5 gol": 63.6
+      },
+      "sd": {
+        "0-0": 4.0,
+        "1-0": 10.48,
+        "2-0": 10.51,
+        "2-1": 9.56,
+        "3-1": 9.22,
+        "1-1": 9.0,
+        "2-2": 6.33,
+        "oltre 5 gol": 15.21
+      },
+      "chi2_sim_95": 18.32573224844261,
+      "osservate": {
+        "0-0": 15,
+        "1-0": 42,
+        "2-0": 86,
+        "2-1": 112,
+        "3-1": 87,
+        "1-1": 53,
+        "2-2": 29,
+        "oltre 5 gol": 76
+      },
+      "z": {
+        "0-0": 1.04,
+        "1-0": -0.84,
+        "2-0": 1.13,
+        "2-1": 1.36,
+        "3-1": -0.56,
+        "1-1": -0.35,
+        "2-2": -1.5,
+        "oltre 5 gol": 0.82
+      },
+      "somma_z2": 8.28975884420495,
+      "p": 0.362,
+      "fallimento": null
+    },
+    "forma_condizionata_al_totale": {
+      "test": "principale (soglia al 5%)",
+      "classi_attive": [
+        "2-0",
+        "2-1",
+        "3-1",
+        "1-1",
+        "2-2"
+      ],
+      "sd_osservati_meno_attesi": {
+        "0-0": 0.0,
+        "1-0": 0.0,
+        "2-0": 5.56,
+        "2-1": 5.2,
+        "3-1": 5.66,
+        "1-1": 5.56,
+        "2-2": 5.34,
+        "oltre 5 gol": 0.0
+      },
+      "soglia_somma_z2_95": 13.266275271977035,
+      "gradi_effettivi": 5,
+      "partite_nel_test_attese": 416.011,
+      "partite_nel_test_intervallo_95": [
+        380.975,
+        443.0
+      ],
+      "partite_nel_test": 418,
+      "osservati_meno_attesi": {
+        "0-0": 0.0,
+        "1-0": 0.0,
+        "2-0": 7.5,
+        "2-1": 4.3,
+        "3-1": 9.7,
+        "1-1": -7.5,
+        "2-2": -3.5,
+        "oltre 5 gol": 0.0
+      },
+      "somma_z2": 7.589165642218498,
+      "p": 0.2025,
+      "fallimento": null
+    },
+    "logscore_M_osservato": -2.9749902942684026,
+    "nota": "descrittivo: riportato, non decide"
+  }
+}
