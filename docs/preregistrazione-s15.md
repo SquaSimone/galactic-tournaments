@@ -239,4 +239,30 @@ delle righe dipende anche dall'ordine in cui sono stati scritti i risultati.
 
 ## 10. Esito
 
-Da compilare dopo la valutazione.
+Report: `docs/preregistrazione/s15-valutazione.json` (SHA-256
+`95cf8b1496c598ce60665ef00c8588895d4739cb4f4a6a64be7f1e7bdfc3c213`); tabella di
+robustezza: `docs/preregistrazione/s15-robustezza.json` (SHA-256
+`a03661802d0106f9c9fc2a684e4e5d57e3a2e22a134026d627ddee1f62872162`); commit
+`5cea2fa`.
+
+- **Test principale (forma condizionata al totale): superato.** Σz² = 6,82
+  con soglia 13,53 (5 gradi effettivi), p = 0,24; 394 partite nel test contro
+  393 attese. Decisione robusta: la stessa in 7 esecuzioni su 7 (ordine
+  fisico, ordine per id, 5 permutazioni).
+- **Altre metriche decisive: tutte superate**, ognuna robusta in 7 esecuzioni
+  su 7: gol a partita al 90' (3,44), log-score contro A e contro B, DSS contro
+  A e contro B.
+- **Ipotesi sigillate: H1 e H2 non confermate** secondo la regola sigillata.
+  La regola usa la predittiva della S15 su tutte le 624 partite con il 90'
+  noto: pareggi 109 contro una soglia inferiore di 101 (p 0,21), 2-1 112
+  contro una soglia superiore di 114 (p 0,097). Come controllo indicativo,
+  sulle 591 partite del test principale, Silver Cup esclusa, gli osservati
+  sono 103 pareggi e 106 2-1, contro le soglie dell'allegato di 95 e 109:
+  l'esito è lo stesso. Il confronto è solo indicativo, perché l'allegato
+  sostituisce i turni della S15 non ancora generati con 155 partite della S14.
+- **Conseguenza dichiarata: nessuna modifica al modello.**
+- **Nota descrittiva (non decide):** supplementari 18 contro 22 attesi
+  (intervallo al 95% 14–30), vicini al valore atteso con η = 0 (17,2). Si
+  osserva e non si decide.
+- **Limite:** la S15 è stata scritta conoscendo il fallimento della S14 sulla
+  forma.
