@@ -501,6 +501,91 @@ def test_correzione_a_mano_negli_ottavi_propaga_e_invalida(s13):
     assert db.righe_partite(13, "intergalactic supercup") == [] and db.righe_partite(13, "cup of 10") == []
 
 
+def _ribalta(r):
+    """Risultato a gara secca che fa vincere l'altra squadra."""
+    return "0-3" if main._winner_of_match(r) == r["squadra_casa"] else "3-0"
+
+
+def _cup10(giornata):
+    return sorted(db.righe_partite(13, "cup of 10", [giornata]), key=lambda r: r["ordine"])
+
+
+def test_cup10_semifinale_corretta_a_mano_cambia_la_finale(s13):
+    semi = _cup10("Semifinale Cup of 10")[1]
+    vecchio = main._winner_of_match(semi)
+    nuovo = semi["squadra_trasferta"] if vecchio == semi["squadra_casa"] else semi["squadra_casa"]
+    finale_prima = _cup10("Finale Cup of 10")[0]
+    altra = ({finale_prima["squadra_casa"], finale_prima["squadra_trasferta"]} - {vecchio}).pop()
+    main.aggiorna_risultati(main.RisultatiBatch(risultati=[main.RisultatoUpdate(id=semi["id"], risultato=_ribalta(semi))]))
+    finale = _cup10("Finale Cup of 10")[0]
+    assert {finale["squadra_casa"], finale["squadra_trasferta"]} == {altra, nuovo}
+    assert finale["risultato"] == "" and finale["campo"] == "Neutro"
+    assert main._incoerenze_tabellone(13, "cup of 10") == []
+
+
+def test_cup10_finale_scritta_a_mano_ferma_la_propagazione(s13):
+    """Se la finale ha un risultato scritto a mano, cambiare il vincitore di una
+    semifinale non cambia le squadre in silenzio: 409 e niente salvato.
+    Cancellando la finale nello stesso blocco, la propagazione procede."""
+    semi = _cup10("Semifinale Cup of 10")[0]
+    finale = _cup10("Finale Cup of 10")[0]
+    main.aggiorna_risultati(main.RisultatiBatch(risultati=[main.RisultatoUpdate(id=finale["id"],
+                                                                                risultato=_ribalta(finale))]))
+    finale = _cup10("Finale Cup of 10")[0]
+    assert finale["origine"] != "motore"
+    with pytest.raises(HTTPException) as e:
+        main.aggiorna_risultati(main.RisultatiBatch(risultati=[main.RisultatoUpdate(id=semi["id"],
+                                                                                    risultato=_ribalta(semi))]))
+    assert e.value.status_code == 409 and len(e.value.detail["errori"]) == 1
+    riga = e.value.detail["errori"][0]
+    assert "Semifinale Cup of 10" in riga and "Finale Cup of 10" in riga and finale["risultato"] in riga
+    assert "cancella il risultato" in e.value.detail["messaggio"]
+    assert _cup10("Semifinale Cup of 10")[0] == semi and _cup10("Finale Cup of 10")[0] == finale
+    # la stessa semifinale con un risultato che lascia passare la stessa squadra: nessun blocco
+    stesso = "4-0" if main._winner_of_match(semi) == semi["squadra_casa"] else "0-4"
+    main.aggiorna_risultati(main.RisultatiBatch(risultati=[main.RisultatoUpdate(id=semi["id"], risultato=stesso)]))
+    assert _cup10("Finale Cup of 10")[0] == finale
+    # finale cancellata nello stesso blocco: la nuova vincitrice entra in finale
+    main.aggiorna_risultati(main.RisultatiBatch(risultati=[
+        main.RisultatoUpdate(id=semi["id"], risultato=_ribalta(semi)),
+        main.RisultatoUpdate(id=finale["id"], risultato="")]))
+    nuova = semi["squadra_trasferta"] if main._winner_of_match(semi) == semi["squadra_casa"] else semi["squadra_casa"]
+    f2 = _cup10("Finale Cup of 10")[0]
+    assert nuova in (f2["squadra_casa"], f2["squadra_trasferta"]) and f2["risultato"] == ""
+
+
+def test_cup10_ottavo_corretto_a_mano_scende_a_cascata(s13):
+    for o in (0, 1):                                       # ogni ottavo ha il suo quarto
+        ottavo = _cup10("Ottavi Cup of 10")[o]
+        vecchio = main._winner_of_match(ottavo)
+        nuovo = ottavo["squadra_trasferta"] if vecchio == ottavo["squadra_casa"] else ottavo["squadra_casa"]
+        quarti_prima = {r["id"]: r for r in _cup10("Quarti Cup of 10")}
+        q = next(r for r in quarti_prima.values() if vecchio in (r["squadra_casa"], r["squadra_trasferta"]))
+        main.aggiorna_risultati(main.RisultatiBatch(risultati=[main.RisultatoUpdate(id=ottavo["id"],
+                                                                                    risultato=_ribalta(ottavo))]))
+        quarti = {r["id"]: r for r in _cup10("Quarti Cup of 10")}
+        assert quarti[q["id"]]["squadra_trasferta"] == nuovo and quarti[q["id"]]["risultato"] == ""
+        assert quarti[q["id"]]["squadra_casa"] == q["squadra_casa"] and quarti[q["id"]]["campo"] == q["squadra_casa"]
+        assert all(quarti[i] == quarti_prima[i] for i in quarti if i != q["id"])  # gli altri quarti restano
+    # il quarto azzerato non ha vincitore: semifinale e finale restano come erano
+    assert main._incoerenze_tabellone(13, "cup of 10") == []
+
+
+def test_cup10_quarto_corretto_a_mano_porta_il_nuovo_vincitore_fino_alla_finale(s13):
+    finale = _cup10("Finale Cup of 10")[0]
+    campione = main._winner_of_match(finale)
+    semi = next(r for r in _cup10("Semifinale Cup of 10") if campione in (r["squadra_casa"], r["squadra_trasferta"]))
+    quarto = next(r for r in _cup10("Quarti Cup of 10") if campione in (r["squadra_casa"], r["squadra_trasferta"]))
+    nuovo = quarto["squadra_trasferta"] if campione == quarto["squadra_casa"] else quarto["squadra_casa"]
+    main.aggiorna_risultati(main.RisultatiBatch(risultati=[main.RisultatoUpdate(id=quarto["id"],
+                                                                                risultato=_ribalta(quarto))]))
+    s2 = next(r for r in _cup10("Semifinale Cup of 10") if r["id"] == semi["id"])
+    assert nuovo in (s2["squadra_casa"], s2["squadra_trasferta"]) and s2["risultato"] == ""
+    f2 = _cup10("Finale Cup of 10")[0]
+    # la semifinale azzerata non ha vincitore: la finale si ferma lì e tiene il vecchio campione
+    assert campione in (f2["squadra_casa"], f2["squadra_trasferta"])
+
+
 def test_correzione_a_mano_nella_champions_verifica_la_silver(s13):
     df = main.leggi_partite(13)
     elim = set(main._eliminate_champions_fase1(df))

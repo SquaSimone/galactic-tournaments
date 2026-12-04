@@ -143,7 +143,21 @@ BRACKET_CASCATA = {
         ("Semifinale SuperCup", "single"),
         ("Finale SuperCup", "single"),
     ],
+    # Cup of 10: gli ottavi entrano nei quarti con uno schema che non è k -> k // 2
+    # e che è diverso fra le stagioni importate dall'Excel e quelle generate;
+    # per questo la propagazione è per squadra (vedi PROPAGA_PER_SQUADRA).
+    "cup of 10": [
+        ("Ottavi Cup of 10", "single"),
+        ("Quarti Cup of 10", "single"),
+        ("Semifinale Cup of 10", "single"),
+        ("Finale Cup of 10", "single"),
+    ],
 }
+
+# Competizioni in cui il vincitore nuovo prende il posto del perdente nella
+# partita del turno successivo in cui il perdente compare (ex vincitore già
+# propagato), qualunque sia lo slot. Vale solo per turni a gara secca.
+PROPAGA_PER_SQUADRA = {"cup of 10"}
 
 
 def _winner_of_match(row) -> Optional[str]:
@@ -389,6 +403,27 @@ def _propaga_bracket(stagione: int, competizione: str, giornata_modificata: str)
     toccate: list[str] = []
 
     while step_idx + 1 < len(steps):
+        if competizione in PROPAGA_PER_SQUADRA:
+            next_giornata = steps[step_idx + 1][0]
+            successive = partite_giornata(stagione, competizione, next_giornata)
+            cambiato_qualcosa = False
+            for row in partite_giornata(stagione, competizione, steps[step_idx][0]):
+                vincitore = _winner_of_match(row)
+                if vincitore is None:
+                    continue
+                perdente = row["squadra_trasferta"] if vincitore == row["squadra_casa"] else row["squadra_casa"]
+                for nxt in successive:
+                    squadre = (nxt["squadra_casa"], nxt["squadra_trasferta"])
+                    if perdente in squadre and vincitore not in squadre:
+                        if sostituisci_squadra_partita(nxt["id"], perdente, vincitore):
+                            cambiato_qualcosa = True
+                            if next_giornata not in toccate:
+                                toccate.append(next_giornata)
+            if not cambiato_qualcosa:
+                break
+            step_idx += 1
+            continue
+
         vincitori = _vincitori_step(stagione, competizione, step_idx)
         next_giornata, next_tipo = steps[step_idx + 1]
         next_squadre = _squadre_step(stagione, competizione, step_idx + 1)
@@ -502,6 +537,41 @@ def _valida_inserimenti(info: dict, nuovi: dict) -> list[str]:
     return avvisi
 
 
+def _controlla_turno_dopo_scritto(nuovi: dict) -> None:
+    """409 se, nelle competizioni propagate per squadra, un risultato nuovo
+    cambia il vincitore e la partita del turno dopo in cui sta il vecchio
+    vincitore ha già un risultato scritto a mano (origine 'manuale' o
+    'simulata_corretta'; quelli del motore si azzerano): la propagazione non cambia
+    le squadre in silenzio. Si rifiuta tutto il blocco; per procedere si
+    cancella prima quel risultato (anche nello stesso blocco)."""
+    bloccate = []
+    for m in dbm.righe_partite(ids=list(nuovi)):
+        comp = m["Competizione"]
+        if comp not in PROPAGA_PER_SQUADRA:
+            continue
+        idx = _step_index_giornata(comp, m["giornata"])
+        steps = BRACKET_CASCATA[comp]
+        if idx is None or idx + 1 >= len(steps):
+            continue
+        vecchio = _winner_of_match(m) if m["risultato"] else None
+        nuovo = _winner_of_match({**m, "risultato": nuovi[m["id"]]}) if nuovi[m["id"]] else None
+        if vecchio is None or nuovo is None or vecchio == nuovo:
+            continue  # senza vincitore nuovo la propagazione non tocca il turno dopo
+        for r in dbm.righe_partite(m["stagione"], comp, [steps[idx + 1][0]]):
+            risultato = nuovi.get(r["id"], r["risultato"])
+            if vecchio in (r["squadra_casa"], r["squadra_trasferta"]) and risultato and r["origine"] != "motore":
+                bloccate.append(
+                    f"{m['giornata']} {m['squadra_casa']}-{m['squadra_trasferta']}: passerebbe {nuovo} "
+                    f"al posto di {vecchio}, ma {r['giornata']} {r['squadra_casa']}-{r['squadra_trasferta']} ha già "
+                    f"il risultato {r['risultato']} scritto a mano")
+    if bloccate:
+        raise HTTPException(409, {"messaggio": "Nessun risultato è stato salvato: il vincitore cambia e la partita "
+                                               "del turno dopo ha già un risultato scritto a mano. Per procedere "
+                                               "cancella il risultato di quella partita (anche nello stesso "
+                                               "salvataggio) e salva di nuovo.",
+                                  "errori": bloccate})
+
+
 @app.put("/api/partite/risultati")
 def aggiorna_risultati(batch: RisultatiBatch):
     """Aggiorna in blocco il risultato di una o più partite (per id).
@@ -526,6 +596,7 @@ def aggiorna_risultati(batch: RisultatiBatch):
     nuovi = {u.id: u.risultato for u in batch.risultati}
     _controlla_sfide_andata_ritorno(info_prima, nuovi)
     avvisi = _valida_inserimenti(info_prima, nuovi)
+    _controlla_turno_dopo_scritto(nuovi)
 
     aggiornate = 0
     for u in batch.risultati:
@@ -3906,6 +3977,13 @@ def _incoerenze_tabellone(stagione: int, competizione: str) -> list[str]:
     steps = BRACKET_CASCATA.get(competizione, [])
     out = []
     for i in range(len(steps) - 1):
+        if competizione in PROPAGA_PER_SQUADRA:
+            successive = partite_giornata(stagione, competizione, steps[i + 1][0])
+            presenti = {s for r in successive for s in (r["squadra_casa"], r["squadra_trasferta"])}
+            for v in _vincitori_step(stagione, competizione, i).values():
+                if v is not None and successive and v not in presenti:
+                    out.append(f"{competizione}: il vincitore {v} non è nel turno successivo")
+            continue
         slots = _squadre_step(stagione, competizione, i + 1)
         for k, v in _vincitori_step(stagione, competizione, i).items():
             riga = slots.get(k // 2) or {}
