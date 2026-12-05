@@ -13,7 +13,7 @@ import re
 import pandas as pd
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
 import src.db as db
@@ -867,4 +867,26 @@ def test_correzione_che_cambia_chi_passa_con_il_turno_dopo_scritto_a_mano(s13):
     with pytest.raises(HTTPException) as e:
         main.rigenera_turno(main.RigeneraTurnoRequest(stagione=13, competizione=GC, turno="ottavi"))
     assert e.value.status_code == 409 and [p["id"] for p in e.value.detail["partite"]] == [f["id"]]
+    assert db.righe_partite(13) == prima
+
+
+def test_rigenerare_un_turno_con_risultati_scritti_a_mano_e_rifiutato(s13):
+    """rigenera-turno passa dallo stesso controllo unico dei salvataggi: se il
+    turno da rigenerare ha un risultato scritto a mano, 409 e niente
+    cancellato. Lo stato (turno da rivedere con una partita scritta a mano)
+    non si raggiunge con un salvataggio, che sarebbe rifiutato: si prepara
+    scrivendo direttamente nel DB di prova."""
+    r, vince, perde = _turno2()
+    _salva((r["id"], _ribalta(r)))
+    o = _con(GC, OTTAVI_GC, vince)
+    with db._engine.begin() as c:
+        c.execute(text("UPDATE partite SET origine = 'simulata_corretta' WHERE id = :i"), {"i": o["id"]})
+    assert db.scritta_a_mano(_una(GC, OTTAVI_GC, id=o["id"]))
+    assert [(t["competizione"], t["turno"]) for t in main.get_turni_da_rivedere(13, GC)["turni"]] == [(GC, "ottavi")]
+    prima = db.righe_partite(13)
+    with pytest.raises(HTTPException) as e:
+        main.rigenera_turno(main.RigeneraTurnoRequest(stagione=13, competizione=GC, turno="ottavi"))
+    assert e.value.status_code == 409
+    assert [p["id"] for p in e.value.detail["partite"]] == [o["id"]]
+    assert all(x.startswith("Toccata: ") and x.endswith("cancellata") for x in e.value.detail["errori"])
     assert db.righe_partite(13) == prima
