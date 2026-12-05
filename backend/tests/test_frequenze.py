@@ -64,6 +64,18 @@ def test_tabelle_contro_percorsi_indipendenti(mondo):
     assert np.abs(np.asarray(ref["p_supplementari"]) - p_et[rit]).max() < 1e-6
 
 
+def test_s1_e_s2_complete_con_la_cup_of_8(mondo):
+    """S1 e S2 finiscono con la Cup of 8, non con la Cup of 10: sono complete e
+    usano il proprio calendario (prima davano 409 'nessuna stagione completa')."""
+    for s in (1, 2):
+        assert any(r["giornata"] == "Finale Cup of 8" for r in db.righe_partite(s))
+        assert not any(r["giornata"] == "Finale Cup of 10" for r in db.righe_partite(s))
+        assert F.stagione_completa(s) and F.stagione_calendario(s) == s
+    assert F.stagione_completa(3) and F.stagione_calendario(3) == 3
+    out = P.tabella_frequenze(1)
+    assert out["stagione_calendario"] == 1
+
+
 def test_stagione_sotto_test_e_impronta_impostazioni(mondo):
     db.attiva_sotto_test(12)
     with pytest.raises(HTTPException) as e:

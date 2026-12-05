@@ -51,10 +51,15 @@ def _maschere() -> dict[str, np.ndarray]:
     return m
 
 
+# Ultima partita di una stagione: la finale della Cup of 8 (S1-S2) o della
+# Cup of 10 (dalla S3).
+FINALI_DI_STAGIONE = ("Finale Cup of 8", "Finale Cup of 10")
+
+
 def stagione_completa(stagione: int) -> bool:
     righe = db.righe_partite(stagione)
     return (bool(righe) and all(str(r["risultato"] or "").strip() for r in righe)
-            and any(r["giornata"] == "Finale Cup of 10" for r in righe))
+            and any(r["giornata"] in FINALI_DI_STAGIONE for r in righe))
 
 
 def stagione_calendario(stagione: int) -> int:
