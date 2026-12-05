@@ -1,10 +1,13 @@
 """
 FastAPI entry point.
 """
+import copy
 import math
 import random
 import re
 import tempfile
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Optional
 
@@ -537,6 +540,41 @@ def _valida_inserimenti(info: dict, nuovi: dict) -> list[str]:
     return avvisi
 
 
+class TurniDaRivedere(Exception):
+    """Con i risultati nuovi cambia chi passa un turno che ha già risultati
+    scritti a mano."""
+    def __init__(self, turni: list[dict]):
+        super().__init__(f"{len(turni)} turni da rivedere con risultati scritti a mano")
+        self.turni = turni
+
+
+def _riga_turno(t: dict) -> str:
+    return (f"S{t['stagione']} · {t['competizione']} · {', '.join(t['giornate'])}: "
+            f"entrano {', '.join(t['entrano']) or 'nessuna'}; escono {', '.join(t['escono']) or 'nessuna'}")
+
+
+def _salvate(righe_prima: dict, nuovi: dict) -> list[str]:
+    return [_riga_partita({"stagione": r["stagione"], "competizione": r["Competizione"], "giornata": r["giornata"],
+                           "casa": r["squadra_casa"], "trasferta": r["squadra_trasferta"],
+                           "risultato": r["risultato"] or ""}) + f" → {nuovi[i] or '(cancellato)'}"
+            for i, r in righe_prima.items() if (r["risultato"] or "") != (nuovi[i] or "")]
+
+
+def _dettaglio_turni_da_rivedere(righe_prima: dict, nuovi: dict, turni: list[dict]) -> dict:
+    salvate = _salvate(righe_prima, nuovi)
+    scritte = [p for t in turni for p in t["scritte_a_mano"]]
+    return {
+        "messaggio": (f"Nessun risultato è stato salvato: con questi risultati cambia chi passa il turno in "
+                      f"{len(turni)} turni che hanno già {len(scritte)} risultati scritti a mano. Per procedere "
+                      f"cancella prima quei risultati (anche nello stesso salvataggio) e salva di nuovo; poi "
+                      f"rigenera il turno dalla pagina della coppa."),
+        "errori": ([f"Salvata: {x}" for x in salvate] + [f"Turno: {_riga_turno(t)}" for t in turni]
+                   + [f"Scritta a mano: {_riga_partita(p)}" for p in scritte]),
+        "salvate": salvate,
+        "turni": turni,
+    }
+
+
 def _riga_partita(p: dict) -> str:
     return (f"S{p['stagione']} · {p['competizione']} · {p['giornata']}: "
             f"{p['casa']}-{p['trasferta']} {p['risultato'] or '(senza risultato)'}")
@@ -546,11 +584,7 @@ def _dettaglio_manuali_toccate(righe_prima: dict, nuovi: dict, toccate: list[dic
     """Il 409 di un salvataggio a mano che toccherebbe partite scritte a mano:
     le partite salvate che lo causano (quelle il cui risultato cambia), le
     partite toccate con l'effetto, e che cosa fare."""
-    salvate = [_riga_partita({"stagione": r["stagione"], "competizione": r["Competizione"],
-                              "giornata": r["giornata"], "casa": r["squadra_casa"],
-                              "trasferta": r["squadra_trasferta"], "risultato": r["risultato"] or ""})
-               + f" → {nuovi[i] or '(cancellato)'}"
-               for i, r in righe_prima.items() if (r["risultato"] or "") != (nuovi[i] or "")]
+    salvate = _salvate(righe_prima, nuovi)
     return {
         "messaggio": (f"Nessun risultato è stato salvato: il salvataggio cambierebbe o cancellerebbe "
                       f"{len(toccate)} partite scritte a mano. Per procedere cancella prima i loro risultati "
@@ -630,7 +664,26 @@ def _salva_e_propaga(batch: RisultatiBatch, info_prima: dict) -> dict:
                 "competizioni_azzerate": ["cup of 10"],
             })
 
-    return {"aggiornate": aggiornate, "invalidato": invalidato, "propagato": giornate_toccate_extra}
+    # Chi passa il turno: turni già generati che non corrispondono più ai
+    # risultati. Con risultati scritti a mano dentro → si rifiuta tutto;
+    # senza → si salva e si segnala (la coppa lo mostra finché non si rigenera).
+    stagioni = sorted({int(m["stagione"]) for m in info_prima.values()})
+    da_rivedere = []
+    if stagioni:
+        with _memo_cumulato(stagioni[0] - 1):
+            for s in stagioni:
+                toccate = {m["Competizione"] for m in info_prima.values() if int(m["stagione"]) == s}
+                da_rivedere += turni_da_rivedere(s, toccate=toccate)
+    bloccati = []
+    for t in da_rivedere:
+        scritte = [dbm._descrivi(r) for r in dbm.righe_partite(ids=t["ids"]) if dbm.scritta_a_mano(r)]
+        if scritte:
+            bloccati.append({**t, "scritte_a_mano": scritte})
+    if bloccati:
+        raise TurniDaRivedere(bloccati)
+
+    return {"aggiornate": aggiornate, "invalidato": invalidato, "propagato": giornate_toccate_extra,
+            "da_rivedere": da_rivedere}
 
 
 @app.put("/api/partite/risultati")
@@ -670,6 +723,8 @@ def aggiorna_risultati(batch: RisultatiBatch):
             esito = _salva_e_propaga(batch, info_prima)
     except dbm.ManualiToccate as e:
         raise HTTPException(409, _dettaglio_manuali_toccate(righe_prima, nuovi, e.partite)) from e
+    except TurniDaRivedere as e:
+        raise HTTPException(409, _dettaglio_turni_da_rivedere(righe_prima, nuovi, e.turni)) from e
     return {**esito, "avvisi": avvisi}
 
 
@@ -2312,7 +2367,18 @@ def _cup10_hint(stagione: int) -> str:
 
 def _seasonal_ranking_order(stagione: int):
     """Squadre ordinate per ranking STAGIONALE completo (pos. 1 → 36), o None se
-    la stagione non è completa (mancano competizioni)."""
+    la stagione non è completa (mancano competizioni). Dentro il controllo dei
+    turni (che non scrive) si calcola una volta sola per stagione."""
+    memo = _MEMO_CUMULATO.get()
+    if memo is None:
+        return _seasonal_ranking_order_calcolato(stagione)
+    ordini = memo.setdefault("ordini_stagionali", {})
+    if stagione not in ordini:
+        ordini[stagione] = _seasonal_ranking_order_calcolato(stagione)
+    return list(ordini[stagione]) if ordini[stagione] is not None else None
+
+
+def _seasonal_ranking_order_calcolato(stagione: int):
     df_r, df_max = _calcola_ranking_stagione(stagione, _cumulato_tiebreak_map(stagione))
     if df_r is None:
         return None
@@ -2888,7 +2954,32 @@ def get_ranking_cumulato(stagione: int):
     Pesi: corrente × 1.0, precedente × 0.9, ..., 4-anni-fa × 0.6.
     Disponibile da stagione 2 in poi (in S1 ha un solo addendo).
     """
+    memo = _MEMO_CUMULATO.get()
+    if memo is not None and stagione <= memo["fino_a"]:
+        if stagione not in memo["valori"]:
+            memo["valori"][stagione] = _cumulato_da_ranking(stagione, _calcola_ranking_stagione)
+        return copy.deepcopy(memo["valori"][stagione])
     return _cumulato_da_ranking(stagione, _calcola_ranking_stagione)
+
+
+# Memoria del cumulato per il controllo dei turni: vale solo per le stagioni
+# fino a `fino_a`, che il controllo non può cambiare (precedenti a quelle
+# toccate), e solo dentro il blocco `with _memo_cumulato(...)`. Nello stesso
+# blocco anche l'ordine del ranking stagionale (_seasonal_ranking_order): il
+# blocco avvolge solo il controllo, che non scrive.
+_MEMO_CUMULATO: ContextVar = ContextVar("memo_cumulato", default=None)
+
+
+@contextmanager
+def _memo_cumulato(fino_a: int):
+    if _MEMO_CUMULATO.get() is not None:
+        yield
+        return
+    tok = _MEMO_CUMULATO.set({"fino_a": fino_a, "valori": {}})
+    try:
+        yield
+    finally:
+        _MEMO_CUMULATO.reset(tok)
 
 
 def _cumulato_da_ranking(stagione: int, ranking_di) -> dict:
@@ -3808,6 +3899,176 @@ from src.simulazione.motore import GARA_SECCA as _GARA_SECCA, RITORNO as _RITORN
 
 # Turni di ogni competizione nell'ordine di generazione: un turno è ciò che un
 # endpoint *-round genera in un solo sorteggio (la fase a gironi è un turno).
+# ── Chi passa il turno (calcolo puro) ───────────────────────────────────────
+# Per ogni turno già generato, le squadre che i generatori ci metterebbero con
+# i risultati di adesso. Si usano i costruttori interni dei generatori (quelli
+# che non scrivono), ciascuno con un random.Random locale a seme fisso: nessuna
+# scrittura nel DB, nessun tocco allo stato casuale condiviso. Si confronta
+# l'insieme delle squadre del turno, non gli abbinamenti (un sorteggio cambia
+# gli abbinamenti, non chi c'è). Esclusi i primi turni che dipendono dalla
+# stagione precedente (fase a gironi della League, Turno 1 della Galactic Cup,
+# gironi della Kings League, Fase 1 della Champions).
+SEME_CONTROLLO_TURNI = 0
+
+
+def _posizioni_league(df) -> dict:
+    df_cl = estrattore.costruisci_classifica_galactic_league(df)
+    if df_cl is None or len(df_cl) < 24:
+        raise HTTPException(409, "Classifica del girone incompleta.")
+    return {int(r["Posizione"]): r["SQUADRA"] for _, r in df_cl.iterrows()}
+
+
+def _costruttore_silver(key: str):
+    def costruisci(s, df, rng):
+        if _silver_mancante(key, s, df, True, ""):
+            raise HTTPException(409, "Silver Cup non generabile")
+        return _genera_silver_gironi(s, df, rng) if key == "gironi" else _genera_silver_round(key, s, df)
+    return costruisci
+
+
+def _costruttore_supercup(key: str):
+    def costruisci(s, df, rng):
+        if key == "semifinali":
+            if not _supercup_pronta(df, s):
+                raise HTTPException(409, "SuperCup non generabile")
+            return _genera_supercup_semifinali(s, df, rng)
+        return _genera_supercup_finale(df)
+    return costruisci
+
+
+COSTRUTTORI_TURNO = {
+    **{("galactic league", k): (lambda k: lambda s, df, rng: _genera_round_league(k, _posizioni_league(df), df, rng))(k)
+       for k, _, _ in LEAGUE_KO_ROUNDS},
+    **{("galactic cup", k): (lambda k: lambda s, df, rng: _genera_round_cup(k, s, df, rng))(k)
+       for k, _, _ in CUP_ROUNDS if k != "turno1"},
+    ("Kings League", "finali1"): lambda s, df, rng: _genera_kings_finali1(s, df, rng),
+    ("Kings League", "finali2"): lambda s, df, rng: _genera_kings_finali2(s, df, rng),
+    ("galactic champions cup", "fase2"): lambda s, df, rng: _genera_champions_fase2(s, df, rng),
+    ("galactic champions cup", "ottavi"): lambda s, df, rng: _genera_champions_fase3_ottavi(s, df),
+    **{("galactic champions cup", k): (lambda k: lambda s, df, rng: _genera_champions_fase3_round(k, df))(k)
+       for k in ("quarti", "semi", "finale")},
+    **{(SILVER, k): _costruttore_silver(k) for k, _, _ in SILVER_STEPS},
+    **{("intergalactic supercup", k): _costruttore_supercup(k) for k, _, _ in SUPERCUP_STEPS},
+    ("cup of 10", "ottavi"): lambda s, df, rng: _genera_cup10_ottavi(s),
+    ("cup of 10", "quarti"): lambda s, df, rng: _genera_cup10_quarti(s, df),
+    ("cup of 10", "semifinali"): lambda s, df, rng: _genera_cup10_round("semifinali", df),
+    ("cup of 10", "finale"): lambda s, df, rng: _genera_cup10_round("finale", df),
+}
+
+
+# Da quali competizioni della stessa stagione leggono i costruttori dei turni
+# di ciascuna (verificato sul codice: le altre letture sono del ranking
+# cumulato fino alla stagione precedente, che un salvataggio nella stagione
+# non cambia). Serve a controllare, dopo un salvataggio, solo le competizioni
+# che i risultati salvati possono cambiare.
+DIPENDENZE_TURNI = {
+    "galactic league": {"galactic league"},
+    "galactic cup": {"galactic cup"},
+    "Kings League": {"Kings League"},
+    "galactic champions cup": {"galactic champions cup"},
+    SILVER: {"galactic champions cup", SILVER},
+    "intergalactic supercup": None,          # finali delle coppe e ranking stagionale: tutto
+    "cup of 10": None,                       # ranking stagionale: tutto
+}
+
+
+def turni_da_rivedere(stagione: int, df=None, toccate: Optional[set] = None) -> list[dict]:
+    """Turni già generati della stagione in cui le squadre presenti non sono
+    più quelle che i risultati di adesso fanno passare. Sola lettura. Un turno
+    il cui turno precedente è incompleto, o che il generatore rifiuta, non si
+    verifica (non si sa ancora chi passa). Con `toccate` (le competizioni dei
+    risultati salvati) solo le competizioni che ne dipendono."""
+    with _memo_cumulato(stagione - 1):
+        return _turni_da_rivedere(stagione, leggi_partite(stagione) if df is None else df, toccate)
+
+
+def _turni_da_rivedere(stagione: int, df, toccate: Optional[set] = None) -> list[dict]:
+    if df.empty:
+        return []
+    out = []
+    for comp, turni in TURNI_COMPETIZIONE.items():
+        if comp == SILVER and not silver_prevista(stagione):
+            continue
+        dipende = DIPENDENZE_TURNI[comp]
+        if toccate is not None and dipende is not None and not (dipende & toccate):
+            continue
+        dc = df[df["Competizione"] == comp]
+        for i, (key, giornate) in enumerate(turni):
+            costruisci = COSTRUTTORI_TURNO.get((comp, key))
+            presenti_righe = dc[dc["giornata"].isin(giornate)]
+            if costruisci is None or presenti_righe.empty:
+                continue
+            if any(not _giornate_state(dc, g)["completo"] for _, g in turni[:i]):
+                continue
+            try:
+                attese_righe = costruisci(stagione, df, random.Random(SEME_CONTROLLO_TURNI))
+            except HTTPException:
+                continue
+            attese = {s for r in attese_righe for s in (r["squadra_casa"], r["squadra_trasferta"]) if s}
+            presenti = set(presenti_righe["squadra_casa"]) | set(presenti_righe["squadra_trasferta"])
+            if attese != presenti:
+                out.append({"stagione": stagione, "competizione": comp, "turno": key, "giornate": list(giornate),
+                            "entrano": sorted(attese - presenti), "escono": sorted(presenti - attese),
+                            "ids": sorted(int(x) for x in presenti_righe["id"])})
+                # Solo il primo turno della competizione: quelli dopo si
+                # confronterebbero con un turno già sbagliato, e rigenerare
+                # questo li cancella comunque.
+                break
+    return out
+
+
+class RigeneraTurnoRequest(BaseModel):
+    stagione: int
+    competizione: str
+    turno: str
+
+
+@app.get("/api/turni-da-rivedere")
+def get_turni_da_rivedere(stagione: int, competizione: Optional[str] = None):
+    """Sola lettura: turni già generati le cui squadre non sono più quelle
+    che i risultati fanno passare (vedi turni_da_rivedere). La pagina della
+    coppa li mostra come avviso finché non si rigenerano."""
+    turni = [t for t in turni_da_rivedere(stagione) if competizione is None or t["competizione"] == competizione]
+    return {"stagione": stagione, "turni": turni}
+
+
+@app.post("/api/genera/rigenera-turno")
+def rigenera_turno(req: RigeneraTurnoRequest):
+    """Cancella un turno da rivedere e quelli dopo della stessa competizione,
+    con ciò che ne dipende come nella cascata dei salvataggi a mano (SuperCup
+    e Cup of 10; la Silver Cup dagli ottavi se è la Fase 2 della Champions),
+    così il turno si rigenera con il pulsante della coppa. Solo un turno da
+    rivedere; mai partite scritte a mano: altrimenti 409 e niente cancellato."""
+    da = [t for t in turni_da_rivedere(req.stagione)
+          if t["competizione"] == req.competizione and t["turno"] == req.turno]
+    if not da:
+        raise HTTPException(409, "Il turno non è da rivedere: le sue squadre corrispondono ai risultati.")
+    turni = TURNI_COMPETIZIONE[req.competizione]
+    indice = next(i for i, (k, _) in enumerate(turni) if k == req.turno)
+    giornate = [g for _, gs in turni[indice:] for g in gs]
+    azzerate = []
+    try:
+        with dbm.correzione_manuale({}):
+            n = elimina_partite_competizione(req.stagione, req.competizione, giornate)
+            if req.competizione == "galactic champions cup" and req.turno == "fase2":
+                if elimina_partite_competizione(req.stagione, SILVER, SILVER_DOPO_GIRONI):
+                    azzerate.append(SILVER)
+            dipendenti = (["intergalactic supercup", "cup of 10"] if req.competizione in COMPETIZIONI_CASCATA
+                          else ["cup of 10"] if req.competizione == "intergalactic supercup" else [])
+            for c in dipendenti:
+                if elimina_partite_competizione(req.stagione, c):
+                    azzerate.append(c)
+    except dbm.ManualiToccate as e:
+        raise HTTPException(409, {
+            "messaggio": (f"Il turno non si può rigenerare: cancellerebbe {len(e.partite)} partite scritte a mano. "
+                          "Cancella prima i loro risultati, poi rigenera."),
+            "errori": [f"Toccata: {_riga_partita(p)} → {p['effetto']}" for p in e.partite],
+            "partite": e.partite}) from e
+    return {"stagione": req.stagione, "competizione": req.competizione, "turno": req.turno,
+            "partite_cancellate": n, "competizioni_azzerate": azzerate}
+
+
+
 TURNI_COMPETIZIONE: dict[str, list[tuple[str, list[str]]]] = {
     "galactic league": [("gironi", LEAGUE_GIORNATE)] + [(k, g) for k, _, g in LEAGUE_KO_ROUNDS],
     "galactic cup": [(k, g) for k, _, g in CUP_ROUNDS],
@@ -4175,9 +4436,10 @@ def simula_stagione(req: SimulaStagioneRequest):
 
 @app.post("/api/simula/annulla")
 def annulla_simulazione(req: AnnullaRequest):
-    """Annulla le partite simulate (anche quelle corrette a mano, elencate a
-    parte) di una giornata o di una stagione: tornano slot vuoti; i turni che
-    ne dipendono si cancellano. Le partite manuali non si toccano mai."""
+    """Annulla le partite simulate di una giornata o di una stagione: tornano
+    slot vuoti; i turni che ne dipendono si cancellano. Le partite scritte a
+    mano (anche le simulate poi corrette a mano) non si toccano mai: se
+    l'annullamento le toccherebbe, 409."""
     def esegui():
         servizio.controlla_visibile(req.stagione)
         if req.giornata is not None and req.competizione is None:

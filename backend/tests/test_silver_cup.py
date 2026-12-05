@@ -7,6 +7,7 @@ Integrazione: una stagione intera simulata con la Silver Cup sul DB di prova
 del campione (stagioni 1-12, SQLite in memoria): la prima stagione della
 Silver Cup è portata alla 13 solo nei test. Le stagioni prima non cambiano."""
 import itertools
+import random
 import re
 
 import pandas as pd
@@ -791,3 +792,79 @@ def test_catena_dalla_champions_ai_gironi_della_silver(s13):
     d = _rifiutato(*[(x["id"], "9-0" if x["squadra_casa"] == sesta else "0-9")
                      for x in girone if sesta in (x["squadra_casa"], x["squadra_trasferta"])])
     assert gs["id"] in {p["id"] for p in d["partite"]}
+
+
+# ── Chi passa il turno ──────────────────────────────────────────────────────
+# Il Turno 2 della Galactic Cup non è a tabellone fisso: chi lo vince entra
+# negli ottavi sorteggiati, e una correzione non li cambia da sola. Gli ottavi
+# restano con la squadra di prima: se hanno risultati scritti a mano, 409;
+# altrimenti si salva e il turno risulta da rivedere finché non si rigenera.
+
+GC = "galactic cup"
+OTTAVI_GC = "Ottavi di Finale"
+
+
+def _turno2():
+    r = db.righe_partite(13, GC, ["Turno 2"])[0]
+    vince = main._winner_of_match(r)
+    perde = r["squadra_trasferta"] if vince == r["squadra_casa"] else r["squadra_casa"]
+    return r, vince, perde
+
+
+def test_turni_da_rivedere_e_calcolo_puro(s13):
+    assert main.turni_da_rivedere(13) == []
+    r, vince, perde = _turno2()
+    _salva((r["id"], _ribalta(r)))
+    prima, stato = db.righe_partite(), random.getstate()
+    turni = main.turni_da_rivedere(13)
+    assert db.righe_partite() == prima and random.getstate() == stato     # niente scritto, stato casuale intatto
+    assert main.turni_da_rivedere(13) == turni                            # seme fisso: stesso esito
+
+
+def test_correzione_che_cambia_chi_passa_segnala_il_turno(s13):
+    r, vince, perde = _turno2()
+    out = _salva((r["id"], _ribalta(r)))
+    gc = [t for t in out["da_rivedere"] if t["competizione"] == GC]
+    assert [(t["turno"], t["entrano"], t["escono"]) for t in gc] == [("ottavi", [perde], [vince])]
+    ottavi = db.righe_partite(13, GC, [OTTAVI_GC])
+    assert sorted(gc[0]["ids"]) == sorted(x["id"] for x in ottavi)      # salvato, ottavi lasciati come sono
+    assert main.get_turni_da_rivedere(13, GC)["turni"] == gc
+    assert main.get_turni_da_rivedere(13, "galactic league")["turni"] == []
+    # rigenerare: si cancellano gli ottavi e i turni dopo, poi il pulsante della coppa li rifà
+    esito = main.rigenera_turno(main.RigeneraTurnoRequest(stagione=13, competizione=GC, turno="ottavi"))
+    assert esito["partite_cancellate"] >= len(ottavi)
+    assert db.righe_partite(13, GC, [OTTAVI_GC]) == []
+    assert main.get_cup_stato(13)["prossimo"] == "ottavi"
+    assert [t for t in main.turni_da_rivedere(13) if t["competizione"] == GC] == []
+    main.genera_cup_round(main.GeneraLeagueRequest(stagione=13, seed=1))
+    nuovi = {s for x in db.righe_partite(13, GC, [OTTAVI_GC]) for s in (x["squadra_casa"], x["squadra_trasferta"])}
+    assert perde in nuovi and vince not in nuovi
+    # un turno che non è da rivedere non si rigenera
+    with pytest.raises(HTTPException) as e:
+        main.rigenera_turno(main.RigeneraTurnoRequest(stagione=13, competizione=GC, turno="ottavi"))
+    assert e.value.status_code == 409
+
+
+def test_correzione_che_cambia_chi_passa_con_il_turno_dopo_scritto_a_mano(s13):
+    r, vince, perde = _turno2()
+    o = _con(GC, OTTAVI_GC, vince)
+    _salva((o["id"], _margine(o)))                                      # stesso vincitore, scritto a mano
+    assert db.scritta_a_mano(_una(GC, OTTAVI_GC, id=o["id"]))
+    d = _rifiutato((r["id"], _ribalta(r)))
+    assert "cambia chi passa il turno" in d["messaggio"]
+    [t] = d["turni"]
+    assert (t["competizione"], t["turno"], t["entrano"], t["escono"]) == (GC, "ottavi", [perde], [vince])
+    assert [p["id"] for p in t["scritte_a_mano"]] == [o["id"]]
+    assert any(x.startswith(f"Scritta a mano: S13 · {GC} · {OTTAVI_GC}:") for x in d["errori"])
+    assert any(x.startswith("Turno: S13 · galactic cup · Ottavi di Finale: entrano ") for x in d["errori"])
+    # cancellando quel risultato nello stesso salvataggio si procede, con la segnalazione
+    out = _salva((r["id"], _ribalta(r)), (o["id"], ""))
+    assert [(t["competizione"], t["turno"]) for t in out["da_rivedere"]] == [(GC, "ottavi")]
+    # la rigenerazione non tocca mai una partita scritta a mano: 409 e niente cancellato
+    f = _una(GC, "Finale Cup")
+    _salva((f["id"], _margine(f)))
+    prima = db.righe_partite(13)
+    with pytest.raises(HTTPException) as e:
+        main.rigenera_turno(main.RigeneraTurnoRequest(stagione=13, competizione=GC, turno="ottavi"))
+    assert e.value.status_code == 409 and [p["id"] for p in e.value.detail["partite"]] == [f["id"]]
+    assert db.righe_partite(13) == prima

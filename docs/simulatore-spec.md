@@ -1056,6 +1056,41 @@ riempirla è il compito del motore.
   (cancellata, squadre cambiate, risultato azzerato) e dice di cancellarne
   prima i risultati, anche nello stesso salvataggio. Senza partite scritte a
   mano a valle la propagazione e la cascata restano quelle di sempre.
+- *Chi passa il turno* (dal 05/12/2026). La propagazione copre solo i
+  tabelloni fissi; un turno sorteggiato o costruito da una classifica (play
+  off e ottavi della League, Turno 2 e ottavi della Galactic Cup, Final Four
+  e spareggi della Kings League, Fase 2 e ottavi della Champions, Silver Cup,
+  semifinali della SuperCup, ottavi e quarti della Cup of 10) resta con le
+  squadre di quando è stato generato. `turni_da_rivedere(stagione)` confronta,
+  per ogni turno già generato, l'insieme delle squadre presenti con quello che
+  i costruttori dei generatori danno con i risultati di adesso (gli
+  abbinamenti di un sorteggio non contano, solo chi c'è). È un calcolo puro:
+  usa i costruttori interni, che non scrivono, ciascuno con un
+  `random.Random(SEME_CONTROLLO_TURNI)` locale, quindi non scrive nel DB e non
+  tocca lo stato casuale condiviso (test: due stagioni simulate con lo stesso
+  seme, una con il controllo dopo ogni turno, danno le stesse partite e lo
+  stesso stato casuale). Non si verificano un turno con un turno precedente
+  incompleto, uno che il generatore rifiuta, e i primi turni che dipendono
+  dalla stagione precedente (fase a gironi della League, Turno 1 della
+  Galactic Cup, gironi della Kings League, Fase 1 della Champions): le
+  dipendenze fra stagioni sono un'estensione a parte. Per competizione si
+  segnala solo il primo turno che non corrisponde. Dopo un salvataggio a mano
+  si controllano le competizioni che dipendono da quelle salvate
+  (`DIPENDENZE_TURNI`: ciascuna da sé, la Silver Cup anche dalla Champions,
+  SuperCup e Cup of 10 da tutto; le altre letture sono del cumulato fino alla
+  stagione precedente, che il salvataggio non cambia). Se un turno da
+  rivedere ha risultati scritti a mano: 409, niente salvato, con le partite
+  salvate, il turno (chi entra, chi esce) e le partite scritte a mano da
+  cancellare prima. Altrimenti si salva e la risposta ha `da_rivedere`; la
+  pagina della coppa mostra il turno finché non si rigenera
+  (`GET /api/turni-da-rivedere`). `POST /api/genera/rigenera-turno` cancella
+  un turno da rivedere e i turni dopo della competizione, con ciò che ne
+  dipende come nella cascata (SuperCup e Cup of 10; gli ottavi della Silver
+  dalla Fase 2 della Champions), dentro `db.correzione_manuale`: mai una
+  partita scritta a mano. Poi il turno si rigenera con il pulsante della
+  coppa. Costo: un salvataggio tipico (una partita di una giornata della
+  League, S15, 8888 partite) da 5 ms a circa 0,9 s di mediana, quasi tutto il
+  ranking cumulato della stagione precedente che serve alla Cup of 10.
 
 **Che cosa dipende da che cosa.** Risimulare equivale ad annullare da quel
 punto in poi e simulare. Annullare e risimulare cancellano quello che dipende

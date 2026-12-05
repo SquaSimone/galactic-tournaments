@@ -8,6 +8,7 @@ Con SIM_TEST_PG=1 anche la migration 007 su Postgres, in uno schema
 temporaneo dentro una transazione annullata."""
 import json
 import os
+import random
 from pathlib import Path
 
 import pandas as pd
@@ -15,6 +16,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, InternalError
+from sqlalchemy.pool import StaticPool
 
 import src.db as db
 import src.main as main
@@ -266,6 +268,52 @@ def test_stagione_intera_anteprima_e_conferma_coincidono(mondo, leghe_valide):
             assert main._verifica_turno(13, comp, giornate) == []
     esito = json.loads(_registro(mondo)[-1]["esito"])
     assert esito["generate"] == len(righe)
+
+
+COLONNE_CONFRONTO = ("id", "stagione", "Competizione", "giornata", "squadra_casa", "squadra_trasferta", "risultato",
+                     "ordine", "campo", "tipo", "origine", "tentativo")
+
+
+def _simula_su_copia(base, leghe, controllo: bool):
+    """Stagione 13 intera, seme 7, su una copia del DB di partenza; con
+    `controllo` turni_da_rivedere gira dopo ogni turno, dentro la sua
+    transazione."""
+    eng = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    base.raw_connection().driver_connection.backup(eng.raw_connection().driver_connection)
+    esiti = []
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(db, "_engine", eng)
+        mp.setattr(main, "_kings_membership", lambda s: dict(leghe))
+        if controllo:
+            originale = main._un_turno
+
+            def con_controllo(ctx, s, ferme):
+                t = originale(ctx, s, ferme)
+                stato = random.getstate()
+                esiti.append(main.turni_da_rivedere(s))
+                assert random.getstate() == stato
+                return t
+            mp.setattr(main, "_un_turno", con_controllo)
+        random.seed(2026)
+        out = _stagione(13, seme=7)
+        righe = [{c: r[c] for c in COLONNE_CONFRONTO} for r in _righe(13)]
+        stato = random.getstate()
+    eng.dispose()
+    return out, righe, stato, esiti
+
+
+def test_il_controllo_dei_turni_non_cambia_la_simulazione(base, mondo, leghe_valide):
+    """Chi passa il turno è un calcolo puro: due simulazioni con lo stesso seme,
+    una con il controllo dopo ogni turno e una senza, danno le stesse partite e
+    lasciano lo stato casuale condiviso nello stesso punto."""
+    leghe = main._kings_membership(13)
+    a, righe_a, stato_a, _ = _simula_su_copia(base, leghe, controllo=False)
+    b, righe_b, stato_b, esiti = _simula_su_copia(base, leghe, controllo=True)
+    assert a["completata"] and b["completata"] and len(a["turni"]) == len(b["turni"]) == len(esiti) - 1
+    assert righe_a == righe_b and len(righe_a) > 500
+    assert stato_a == stato_b
+    assert all(e == [] for e in esiti)          # il simulatore genera turni coerenti con i risultati
+    # (l'ultima chiamata è quella che non trova più turni da generare)
 
 
 def test_interruzione_lascia_solo_turni_completi(mondo, monkeypatch):

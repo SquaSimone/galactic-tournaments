@@ -22,6 +22,17 @@ type Stato = {
   done_message?: string | null; // messaggio quando non c'è altro da generare
 };
 
+/** Turno già generato le cui squadre non sono più quelle che i risultati
+ *  fanno passare (GET /api/turni-da-rivedere). */
+type TurnoDaRivedere = {
+  stagione: number;
+  competizione: string;
+  turno: string;
+  giornate: string[];
+  entrano: string[];
+  escono: string[];
+};
+
 type CompKey =
   | "galactic league"
   | "galactic cup"
@@ -63,6 +74,7 @@ export default function GeneraStagione() {
 
   const [partite, setPartite] = useState<Partita[]>([]);
   const [stato, setStato] = useState<Stato | null>(null);
+  const [daRivedere, setDaRivedere] = useState<TurnoDaRivedere[]>([]);
   const [loading, setLoading] = useState(false);
 
   const [inputs, setInputs] = useState<Record<number, string>>({});
@@ -106,6 +118,42 @@ export default function GeneraStagione() {
         setStato(null);
       })
       .finally(() => setLoading(false));
+    // Chi passa il turno: a parte, perché è più lento e non deve ritardare la tabella
+    setDaRivedere([]);
+    fetch(`${API_URL}/turni-da-rivedere?stagione=${s}&competizione=${encodeURIComponent(comp)}`)
+      .then((r) => (r.ok ? r.json() : { turni: [] }))
+      .then((d) => setDaRivedere(d.turni || []))
+      .catch(() => setDaRivedere([]));
+  };
+
+  const rigeneraTurno = async (t: TurnoDaRivedere) => {
+    if (stagione === null) return;
+    const ok = window.confirm(
+      `Rigenerare ${t.giornate.join(", ")}? Si cancellano questo turno e quelli dopo della ` +
+        `competizione (e, se ne dipendono, SuperCup e Cup of 10); poi lo rigeneri con il pulsante del turno.`,
+    );
+    if (!ok) return;
+    setGenerating(true);
+    setError(null);
+    setGenMsg(null);
+    setSaveMsg(null);
+    try {
+      const res = await fetch(`${API_URL}/genera/rigenera-turno`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stagione, competizione: t.competizione, turno: t.turno }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(testoErrore(d.detail) || "Errore nella rigenerazione");
+      let msg = `Cancellate ${d.partite_cancellate} partite di ${t.giornate[0]} e dei turni dopo.`;
+      if (d.competizioni_azzerate?.length) msg += ` Azzerate anche: ${d.competizioni_azzerate.join(", ")}.`;
+      setGenMsg(msg + " Ora genera di nuovo il turno.");
+      refresh(stagione, competizione);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGenerating(false);
+    }
   };
 
   useEffect(() => {
@@ -199,6 +247,12 @@ export default function GeneraStagione() {
       }
       if (d.avvisi && d.avvisi.length > 0) {
         msg += ` ⚠️ ${d.avvisi.join(" · ")}`;
+      }
+      if (d.da_rivedere && d.da_rivedere.length > 0) {
+        const turni = d.da_rivedere
+          .map((t: TurnoDaRivedere) => `${t.competizione} · ${t.giornate.join(", ")}`)
+          .join("; ");
+        msg += ` ⚠️ Cambia chi passa il turno in: ${turni}. Rigenera quei turni dalla pagina della coppa.`;
       }
       setSaveMsg(msg);
       refresh(stagione!, competizione); // ricarica → aggiorna abilitazione turni
@@ -386,6 +440,30 @@ export default function GeneraStagione() {
       {error && (
         <div className="rounded-lg bg-red-950/40 border border-red-700/40 text-red-300 px-4 py-3 mb-6 text-sm">
           {error}
+        </div>
+      )}
+
+      {/* Chi passa il turno: turni generati che non corrispondono più ai risultati */}
+      {daRivedere.length > 0 && (
+        <div className="rounded-lg bg-amber-950/40 border border-amber-600/50 text-amber-200 px-4 py-3 mb-6 text-sm space-y-2">
+          <div className="font-medium">
+            ⚠️ Con i risultati di adesso cambia chi passa il turno: questi turni vanno rigenerati.
+          </div>
+          {daRivedere.map((t) => (
+            <div key={`${t.competizione}-${t.turno}`} className="flex items-center gap-3 flex-wrap">
+              <span>
+                <span className="font-medium">{t.giornate.join(", ")}</span>
+                {" — "}entrano: {t.entrano.join(", ") || "nessuna"}; escono: {t.escono.join(", ") || "nessuna"}
+              </span>
+              <button
+                onClick={() => rigeneraTurno(t)}
+                disabled={generating}
+                className="px-3 py-1 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-100 hover:bg-amber-500/30 disabled:opacity-50"
+              >
+                Rigenera
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
