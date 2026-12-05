@@ -536,10 +536,13 @@ def test_cup10_finale_scritta_a_mano_ferma_la_propagazione(s13):
     with pytest.raises(HTTPException) as e:
         main.aggiorna_risultati(main.RisultatiBatch(risultati=[main.RisultatoUpdate(id=semi["id"],
                                                                                     risultato=_ribalta(semi))]))
-    assert e.value.status_code == 409 and len(e.value.detail["errori"]) == 1
-    riga = e.value.detail["errori"][0]
-    assert "Semifinale Cup of 10" in riga and "Finale Cup of 10" in riga and finale["risultato"] in riga
-    assert "cancella il risultato" in e.value.detail["messaggio"]
+    d = e.value.detail
+    assert e.value.status_code == 409 and [p["id"] for p in d["partite"]] == [finale["id"]]
+    salvata, toccata = d["errori"]
+    assert salvata.startswith("Salvata: S13 · cup of 10 · Semifinale Cup of 10:")
+    assert toccata.startswith("Toccata: S13 · cup of 10 · Finale Cup of 10:") and finale["risultato"] in toccata
+    assert "squadre cambiate" in toccata
+    assert "cancella prima i loro risultati (anche nello stesso salvataggio)" in d["messaggio"]
     assert _cup10("Semifinale Cup of 10")[0] == semi and _cup10("Finale Cup of 10")[0] == finale
     # la stessa semifinale con un risultato che lascia passare la stessa squadra: nessun blocco
     stesso = "4-0" if main._winner_of_match(semi) == semi["squadra_casa"] else "0-4"
@@ -635,3 +638,156 @@ def test_classifica_dei_gironi_per_la_vista_fasi(s13):
     negli_ottavi = {q for coppia in main._tabellone_silver_ottavi(13, df) for q in coppia}
     assert passano <= negli_ottavi and not (set(col) - passano) & negli_ottavi
     assert main.get_classifica_silver_cup(12)["classifica"] == []       # prima non c'era
+
+
+# ── Correzioni a mano: nessuna partita scritta a mano si tocca ──────────────
+# Un salvataggio che, propagando o cancellando a catena, cambierebbe o
+# cancellerebbe una partita con risultato scritto a mano (manuale o simulata
+# corretta) è rifiutato con 409 e non salva niente. Sulla S13 simulata (tutto
+# 'motore'): una partita a valle viene prima corretta a mano.
+
+def _salva(*coppie):
+    return main.aggiorna_risultati(main.RisultatiBatch(
+        risultati=[main.RisultatoUpdate(id=i, risultato=r) for i, r in coppie]))
+
+
+def _rifiutato(*coppie):
+    prima = db.righe_partite(13)
+    with pytest.raises(HTTPException) as e:
+        _salva(*coppie)
+    assert e.value.status_code == 409
+    assert db.righe_partite(13) == prima                               # niente salvato
+    return e.value.detail
+
+
+def _una(comp, giornata, **k):
+    return next(r for r in db.righe_partite(13, comp, [giornata])
+                if all(r[c] == v for c, v in k.items()))
+
+
+def _con(comp, giornata, squadra):
+    return next(r for r in db.righe_partite(13, comp, [giornata])
+                if squadra in (r["squadra_casa"], r["squadra_trasferta"]))
+
+
+def _ribalta_sfida(comp, giornate, squadra):
+    """Risultati di una sfida (gara secca o andata/ritorno) che la fanno vincere
+    all'avversaria di chi la vince ora; `squadra` è una delle due."""
+    if isinstance(giornate, str):
+        r = _con(comp, giornate, squadra)
+        return [(r["id"], _ribalta(r))]
+    a = _con(comp, giornate[0], squadra)
+    rit = _con(comp, giornate[1], squadra)
+    vince = main._aggregato_vincitore(a, rit)
+    perde = a["squadra_trasferta"] if vince == a["squadra_casa"] else a["squadra_casa"]
+    return [(x["id"], "5-0" if x["squadra_casa"] == perde else "0-5") for x in (a, rit)]
+
+
+def _margine(r):
+    """Stesso vincitore, risultato diverso (gara secca senza supplementari)."""
+    return "7-0" if main._winner_of_match(r) == r["squadra_casa"] else "0-7"
+
+
+TABELLONI = [
+    ("galactic league", ("Semifinale League - Andata", "Semifinale League - Ritorno"), "Finale League"),
+    ("galactic cup", ("Semifinale - Andata", "Semifinale - Ritorno"), "Finale Cup"),
+    (CC, "Fase 3 - Semifinale", "Fase 3 - Finale"),
+    ("Kings League", "Final Four - Semifinali", "Final Four - Finale"),
+    (SILVER, E.SILVER_SEMIFINALE, E.SILVER_FINALE),
+    ("intergalactic supercup", "Semifinale SuperCup", "Finale SuperCup"),
+    ("cup of 10", "Semifinale Cup of 10", "Finale Cup of 10"),
+]
+
+
+@pytest.mark.parametrize("comp,semifinale,finale", TABELLONI, ids=[t[0] for t in TABELLONI])
+def test_tabellone_non_cambia_una_finale_scritta_a_mano(s13, comp, semifinale, finale):
+    """Per ogni coppa a tabellone fisso: finale corretta a mano, poi il vincitore
+    di una semifinale cambia → 409 che nomina la finale. Cancellando la finale
+    nello stesso salvataggio, la nuova squadra entra in finale."""
+    f = _una(comp, finale)
+    _salva((f["id"], _ribalta(f)))
+    f = _una(comp, finale)
+    assert f["origine"] == "simulata_corretta" and db.scritta_a_mano(f)
+    finalista = f["squadra_casa"]
+    cambio = _ribalta_sfida(comp, semifinale, finalista)
+    d = _rifiutato(*cambio)
+    assert [p["id"] for p in d["partite"]] == [f["id"]]
+    assert any(x.startswith(f"Toccata: S13 · {comp} · {finale}:") for x in d["errori"])
+    assert sum(x.startswith("Salvata:") for x in d["errori"]) == len(cambio)
+    _salva(*cambio, (f["id"], ""))
+    f2 = _una(comp, finale, id=f["id"])
+    assert finalista not in (f2["squadra_casa"], f2["squadra_trasferta"]) and f2["risultato"] == ""
+
+
+CATENA_SUPERCUP = [("galactic league", "Finale League"), ("galactic cup", "Finale Cup"),
+                   ("Kings League", "Final Four - Finale"), (CC, "Fase 3 - Finale"), (SILVER, E.SILVER_FINALE)]
+
+
+@pytest.mark.parametrize("comp,finale", CATENA_SUPERCUP, ids=[c for c, _ in CATENA_SUPERCUP])
+def test_catena_verso_la_supercup_scritta_a_mano(s13, comp, finale):
+    """Correggere un turno decisivo di una coppa principale (o della Silver)
+    cancellerebbe la SuperCup: con una sua partita scritta a mano, 409."""
+    sc = _una("intergalactic supercup", "Finale SuperCup")
+    _salva((sc["id"], _ribalta(sc)))
+    f = _una(comp, finale)
+    d = _rifiutato((f["id"], _margine(f)))
+    assert [p["id"] for p in d["partite"]] == [sc["id"]]
+    assert any(x.startswith("Toccata: S13 · intergalactic supercup · Finale SuperCup:") and x.endswith("cancellata")
+               for x in d["errori"])
+
+
+def test_catena_dalla_supercup_verso_la_cup_of_10(s13):
+    """Correggere la SuperCup cancellerebbe la Cup of 10: con una sua partita
+    scritta a mano, 409; cancellandola nello stesso salvataggio si procede."""
+    c10 = _una("cup of 10", "Finale Cup of 10")
+    _salva((c10["id"], _ribalta(c10)))
+    semi = _una("intergalactic supercup", "Semifinale SuperCup", ordine=0)
+    d = _rifiutato((semi["id"], _margine(semi)))
+    assert [p["id"] for p in d["partite"]] == [c10["id"]]
+    out = _salva((semi["id"], _margine(semi)), (c10["id"], ""))
+    assert db.righe_partite(13, "cup of 10") == []
+    assert {"stagione": 13, "competizioni_azzerate": ["cup of 10"]} in out["invalidato"]
+
+
+def test_catena_dalle_coppe_principali_verso_la_cup_of_10(s13):
+    """Una coppa principale cancellerebbe anche la Cup of 10. Vale anche per un
+    risultato nuovo della richiesta che la catena cancellerebbe: non si perde
+    in silenzio."""
+    c10 = _una("cup of 10", "Finale Cup of 10")
+    _salva((c10["id"], _ribalta(c10)))
+    f = _una("galactic league", "Finale League")
+    d = _rifiutato((f["id"], _margine(f)))
+    assert [p["id"] for p in d["partite"]] == [c10["id"]]
+    q = _una("cup of 10", "Quarti Cup of 10", ordine=0)
+    d = _rifiutato((f["id"], _margine(f)), (q["id"], _ribalta(q)), (c10["id"], ""))
+    assert [p["id"] for p in d["partite"]] == [q["id"]] and d["partite"][0]["effetto"] == "cancellata"
+
+
+def test_catena_dai_gironi_della_silver_agli_ottavi(s13):
+    """Un girone della Silver che cambia chi passa cancellerebbe gli ottavi:
+    con un ottavo scritto a mano, 409."""
+    ottavo = _una(SILVER, E.SILVER_OTTAVI, ordine=0)
+    _salva((ottavo["id"], _ribalta(ottavo)))
+    negli_ottavi = {s for r in db.righe_partite(13, SILVER, [E.SILVER_OTTAVI])
+                    for s in (r["squadra_casa"], r["squadra_trasferta"])}
+    girone = db.righe_partite(13, SILVER, [GIRONI_SILVER[0]])
+    fuori = next(s for r in girone for s in (r["squadra_casa"], r["squadra_trasferta"]) if s not in negli_ottavi)
+    d = _rifiutato(*[(r["id"], "9-0" if r["squadra_casa"] == fuori else "0-9")
+                     for r in girone if fuori in (r["squadra_casa"], r["squadra_trasferta"])])
+    assert ottavo["id"] in {p["id"] for p in d["partite"]}
+
+
+def test_catena_dalla_champions_ai_gironi_della_silver(s13):
+    """La Fase 1 della Champions che cambia le eliminate cancellerebbe la
+    Silver: con una partita dei gironi della Silver scritta a mano, 409."""
+    gs = db.righe_partite(13, SILVER, [GIRONI_SILVER[0]])[0]
+    _salva((gs["id"], _ribalta(gs)))
+    gs = _una(SILVER, GIRONI_SILVER[0], id=gs["id"])
+    assert db.scritta_a_mano(gs)
+    df = main.leggi_partite(13)
+    cl = E.costruisci_classifica_galactic_champions_cup(df, fase=1)
+    sesta = cl[(cl["Girone"] == "Girone A") & (cl["Posizione"] == 6)]["SQUADRA"].iloc[0]
+    girone = db.righe_partite(13, CC, ["Fase 1 - Girone A"])
+    d = _rifiutato(*[(x["id"], "9-0" if x["squadra_casa"] == sesta else "0-9")
+                     for x in girone if sesta in (x["squadra_casa"], x["squadra_trasferta"])])
+    assert gs["id"] in {p["id"] for p in d["partite"]}

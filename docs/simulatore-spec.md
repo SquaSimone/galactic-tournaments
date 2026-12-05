@@ -1024,7 +1024,9 @@ corrente, forze, simulazione di righe). Migration 007.
 | `/api/simula/annulla` | giornata (con competizione) o stagione |
 
 **Invariante: il motore non tocca mai una partita scritta a mano.** "Scritta a
-mano" significa origine `manuale` e risultato non vuoto. Una manuale vuota è
+mano" significa risultato non vuoto con origine `manuale` o `simulata_corretta`
+(un risultato simulato e poi corretto a mano è dell'autore quanto uno scritto
+da zero; dal 05/12/2026, prima contava solo `manuale`). Una manuale vuota è
 uno slot di calendario (così le segna `sostituisci_partite_competizione`), e
 riempirla è il compito del motore.
 
@@ -1042,8 +1044,18 @@ riempirla è il compito del motore.
   enumera le rotte `/api/simula/*` e verifica che ciascuna passi da
   `_verifica_manuali`: una rotta nuova senza il suo caso nel test lo fa
   fallire.
-- Il percorso manuale (`PUT /api/partite/risultati`, con la sua propagazione e
-  la sua cascata) non cambia.
+- *Anche il percorso manuale.* `PUT /api/partite/risultati` (scrittura,
+  propagazione nei tabelloni, cancellazioni a catena verso Silver Cup,
+  SuperCup e Cup of 10) gira in una transazione sola, `db.correzione_manuale`,
+  con lo stesso confronto su tutte le partite di tutte le stagioni. Escluse
+  solo le partite della richiesta; a quelle a cui la richiesta dà un
+  risultato, però, nessuna conseguenza può cancellare o cambiare risultato e
+  squadre. Se qualcosa di scritto a mano verrebbe toccato, niente viene
+  salvato e il 409 elenca le partite salvate (quelle il cui risultato cambia),
+  le partite toccate con stagione, competizione, turno, risultato ed effetto
+  (cancellata, squadre cambiate, risultato azzerato) e dice di cancellarne
+  prima i risultati, anche nello stesso salvataggio. Senza partite scritte a
+  mano a valle la propagazione e la cascata restano quelle di sempre.
 
 **Che cosa dipende da che cosa.** Risimulare equivale ad annullare da quel
 punto in poi e simulare. Annullare e risimulare cancellano quello che dipende
@@ -1072,11 +1084,13 @@ Queste regole sono più severe della cascata manuale, che per esempio non
 invalida la Cup of 10 per una giornata dei gironi. Lo sono perché il ranking
 stagionale cambia davvero. L'anteprima le rende visibili.
 
-**Annullamento.** Le partite `motore` e `simulata_corretta` tornano slot vuoti
-(origine `manuale`, senza tentativo né simulazione); i turni che ne dipendono
-si cancellano. Le simulate poi corrette a mano sono incluse nell'operazione,
-ma l'anteprima e la risposta le elencano a parte (`corrette_perse`, con
-l'effetto: azzerata, riscritta, cancellata) e le contano (`avviso_corrette`).
+**Annullamento.** Le partite `motore` tornano slot vuoti (origine `manuale`,
+senza tentativo né simulazione); i turni che ne dipendono si cancellano. Le
+simulate poi corrette a mano con un risultato sono scritte a mano: risimulare
+le lascia come sono, annullarle è rifiutato con il 409 che dice di cancellarne
+prima il risultato a mano. (Fino al 05/12/2026 l'operazione le includeva e le
+elencava a parte in `corrette_perse` / `avviso_corrette`, ora rimossi; nel DB
+vero non ce n'era nessuna.)
 
 **Tentativo e seme.**
 

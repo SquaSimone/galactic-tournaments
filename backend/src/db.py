@@ -403,9 +403,10 @@ class FuoriOperazione(RuntimeError):
 
 
 def scritta_a_mano(riga: dict) -> bool:
-    """Partita protetta: origine manuale e risultato non vuoto. Una manuale
-    vuota è uno slot di calendario, che il motore può riempire."""
-    return riga["origine"] == MANUALE and str(riga["risultato"] or "").strip() != ""
+    """Partita protetta: risultato non vuoto messo dall'autore, cioè origine
+    manuale o simulata e poi corretta a mano. Una manuale vuota è uno slot di
+    calendario, che il motore può riempire."""
+    return riga["origine"] in (MANUALE, SIMULATA_CORRETTA) and str(riga["risultato"] or "").strip() != ""
 
 
 def _istantanea(conn) -> dict[int, dict]:
@@ -427,11 +428,75 @@ def _verifica_manuali(prima: dict[int, dict], dopo: dict[int, dict]) -> list[dic
     return [_descrivi(r) for i, r in prima.items() if scritta_a_mano(r) and dopo.get(i) != r]
 
 
+def _effetto(r: dict, d: dict | None) -> str:
+    if d is None:
+        return "cancellata"
+    if (d["squadra_casa"], d["squadra_trasferta"]) != (r["squadra_casa"], r["squadra_trasferta"]):
+        return f"squadre cambiate in {d['squadra_casa']}-{d['squadra_trasferta']}"
+    if (d["risultato"] or "") != (r["risultato"] or ""):
+        return f"risultato cambiato in «{d['risultato'] or ''}»" if (d["risultato"] or "").strip() else "risultato azzerato"
+    return "riga modificata"
+
+
+@contextmanager
+def correzione_manuale(richiesta: dict[int, str]):
+    """Salvataggio a mano di risultati (PUT /api/partite/risultati) in una
+    transazione sola, con lo stesso principio del motore: nessuna partita
+    scritta a mano, di nessuna stagione, può essere cancellata o cambiata da
+    conseguenze del salvataggio (propagazione, cancellazioni a catena).
+    Escluse dal confronto le partite della richiesta; quelle a cui la
+    richiesta dà un risultato devono però ritrovarsi con quel risultato e le
+    stesse squadre. Altrimenti ManualiToccate e rollback: niente salvato."""
+    # Il confronto avviene nel database (tabella temporanea delle sole partite
+    # scritte a mano e join alla fine): stesse colonne di _istantanea, ma senza
+    # portare in Python l'intera tabella due volte a ogni salvataggio.
+    colonne = ", ".join(_COLONNE_ISTANTANEA)
+    diverse = " OR ".join(f"NOT (d.{c} = p.{c} OR (d.{c} IS NULL AND p.{c} IS NULL))"
+                          for c in _COLONNE_ISTANTANEA if c != "id")
+    with transazione() as t:
+        conn = t.conn
+        conn.execute(text("DROP TABLE IF EXISTS manuali_prima"))
+        conn.execute(text(f"CREATE TEMP TABLE manuali_prima AS SELECT {colonne} FROM partite "
+                          f"WHERE origine IN ('{MANUALE}', '{SIMULATA_CORRETTA}') "
+                          "AND TRIM(COALESCE(risultato, '')) <> ''"))
+        ids = list(richiesta)
+        prima_rich = {int(r["id"]): dict(r) for r in conn.execute(
+            text(f"SELECT {colonne} FROM partite WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
+            {"ids": ids or [-1]}).mappings()}
+        yield t
+        toccate = []
+        dopo_sel = ", ".join(f"d.{c} AS dopo_{c.strip(chr(34))}" for c in
+                             ("id", "squadra_casa", "squadra_trasferta", "risultato"))
+        for r in conn.execute(text(f"SELECT p.*, {dopo_sel} FROM manuali_prima p LEFT JOIN partite d "
+                                   f"ON d.id = p.id WHERE d.id IS NULL OR {diverse} ORDER BY p.id")).mappings():
+            r = dict(r)
+            if int(r["id"]) in richiesta:
+                continue
+            d = None if r["dopo_id"] is None else {"squadra_casa": r["dopo_squadra_casa"],
+                                                    "squadra_trasferta": r["dopo_squadra_trasferta"],
+                                                    "risultato": r["dopo_risultato"]}
+            toccate.append({**_descrivi(r), "effetto": _effetto(r, d)})
+        dopo_rich = {int(r["id"]): dict(r) for r in conn.execute(
+            text(f"SELECT {colonne} FROM partite WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
+            {"ids": ids or [-1]}).mappings()}
+        for i, testo in richiesta.items():
+            r, d = prima_rich.get(i), dopo_rich.get(i)
+            if r is None or not str(testo or "").strip():
+                continue
+            if d is None or d["risultato"] != testo or \
+                    (d["squadra_casa"], d["squadra_trasferta"]) != (r["squadra_casa"], r["squadra_trasferta"]):
+                toccate.append({**_descrivi(r), "risultato": testo, "effetto": _effetto({**r, "risultato": testo}, d)})
+        if toccate:
+            raise ManualiToccate(toccate)
+        conn.execute(text("DROP TABLE manuali_prima"))
+
+
 def conseguenze(prima: dict[int, dict], dopo: dict[int, dict]) -> dict:
     """Che cosa l'operazione ha scritto, riscritto, azzerato, cancellato e
-    generato. Le simulate poi corrette a mano stanno in elenchi a parte."""
+    generato. Le simulate poi corrette a mano con un risultato sono scritte a
+    mano (scritta_a_mano): non compaiono qui, l'operazione le rifiuta."""
     c = {k: [] for k in ("scritte", "riscritte", "azzerate", "cancellate_simulate", "cancellate_calendario",
-                         "generate", "modificate", "corrette_perse")}
+                         "generate", "modificate")}
     for i, r in prima.items():
         d = dopo.get(i)
         if d == r or scritta_a_mano(r):
@@ -440,10 +505,7 @@ def conseguenze(prima: dict[int, dict], dopo: dict[int, dict]) -> dict:
         effetto = ("cancellata" if d is None else "azzerata" if vuota_dopo and not vuota_prima
                    else "scritta" if vuota_prima and not vuota_dopo else "riscritta" if not vuota_dopo
                    else "modificata")
-        if r["origine"] == SIMULATA_CORRETTA:
-            # contengono una correzione a mano: elenco a parte, con l'effetto
-            c["corrette_perse"].append({**_descrivi(r, d), "effetto": effetto})
-        elif effetto == "cancellata":
+        if effetto == "cancellata":
             c["cancellate_simulate" if r["origine"] == MOTORE else "cancellate_calendario"].append(_descrivi(r))
         else:
             c[{"azzerata": "azzerate", "scritta": "scritte", "riscritta": "riscritte",

@@ -95,7 +95,19 @@ def test_put_ritorno_con_andata_nello_stesso_blocco(mondo):
     a = andate[(rit["squadra_trasferta"], rit["squadra_casa"])]
     d = _409(_put, (a["id"], "1-0"), (rit["id"], "1-0"))          # aggregato pari senza rigori
     assert "parità" in str(d)                                    # lo intercetta il controllo degli aggregati
-    out = _put((a["id"], "1-0"), (rit["id"], "2-0"))
+    # stesso vincitore di prima (niente da propagare), aggregato deciso
+    v = main._aggregato_vincitore(a, rit)
+    nuovi = ((a["id"], "1-0" if v == a["squadra_casa"] else "0-1"),
+             (rit["id"], "2-0" if v == rit["squadra_casa"] else "0-2"))
+    # la S12 è tutta scritta a mano: il quarto è decisivo e la cascata
+    # cancellerebbe SuperCup e Cup of 10, quindi il salvataggio è rifiutato
+    d = _409(_put, *nuovi)
+    assert {p["competizione"] for p in d["partite"]} == {"intergalactic supercup", "cup of 10"}
+    assert all(p["effetto"] == "cancellata" for p in d["partite"])
+    # senza le competizioni a valle il salvataggio passa
+    db.elimina_partite_competizione(12, "intergalactic supercup")
+    db.elimina_partite_competizione(12, "cup of 10")
+    out = _put(*nuovi)
     assert out["aggiornate"] == 2 and out["avvisi"] == []
 
 

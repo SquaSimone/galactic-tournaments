@@ -537,67 +537,34 @@ def _valida_inserimenti(info: dict, nuovi: dict) -> list[str]:
     return avvisi
 
 
-def _controlla_turno_dopo_scritto(nuovi: dict) -> None:
-    """409 se, nelle competizioni propagate per squadra, un risultato nuovo
-    cambia il vincitore e la partita del turno dopo in cui sta il vecchio
-    vincitore ha già un risultato scritto a mano (origine 'manuale' o
-    'simulata_corretta'; quelli del motore si azzerano): la propagazione non cambia
-    le squadre in silenzio. Si rifiuta tutto il blocco; per procedere si
-    cancella prima quel risultato (anche nello stesso blocco)."""
-    bloccate = []
-    for m in dbm.righe_partite(ids=list(nuovi)):
-        comp = m["Competizione"]
-        if comp not in PROPAGA_PER_SQUADRA:
-            continue
-        idx = _step_index_giornata(comp, m["giornata"])
-        steps = BRACKET_CASCATA[comp]
-        if idx is None or idx + 1 >= len(steps):
-            continue
-        vecchio = _winner_of_match(m) if m["risultato"] else None
-        nuovo = _winner_of_match({**m, "risultato": nuovi[m["id"]]}) if nuovi[m["id"]] else None
-        if vecchio is None or nuovo is None or vecchio == nuovo:
-            continue  # senza vincitore nuovo la propagazione non tocca il turno dopo
-        for r in dbm.righe_partite(m["stagione"], comp, [steps[idx + 1][0]]):
-            risultato = nuovi.get(r["id"], r["risultato"])
-            if vecchio in (r["squadra_casa"], r["squadra_trasferta"]) and risultato and r["origine"] != "motore":
-                bloccate.append(
-                    f"{m['giornata']} {m['squadra_casa']}-{m['squadra_trasferta']}: passerebbe {nuovo} "
-                    f"al posto di {vecchio}, ma {r['giornata']} {r['squadra_casa']}-{r['squadra_trasferta']} ha già "
-                    f"il risultato {r['risultato']} scritto a mano")
-    if bloccate:
-        raise HTTPException(409, {"messaggio": "Nessun risultato è stato salvato: il vincitore cambia e la partita "
-                                               "del turno dopo ha già un risultato scritto a mano. Per procedere "
-                                               "cancella il risultato di quella partita (anche nello stesso "
-                                               "salvataggio) e salva di nuovo.",
-                                  "errori": bloccate})
+def _riga_partita(p: dict) -> str:
+    return (f"S{p['stagione']} · {p['competizione']} · {p['giornata']}: "
+            f"{p['casa']}-{p['trasferta']} {p['risultato'] or '(senza risultato)'}")
 
 
-@app.put("/api/partite/risultati")
-def aggiorna_risultati(batch: RisultatiBatch):
-    """Aggiorna in blocco il risultato di una o più partite (per id).
+def _dettaglio_manuali_toccate(righe_prima: dict, nuovi: dict, toccate: list[dict]) -> dict:
+    """Il 409 di un salvataggio a mano che toccherebbe partite scritte a mano:
+    le partite salvate che lo causano (quelle il cui risultato cambia), le
+    partite toccate con l'effetto, e che cosa fare."""
+    salvate = [_riga_partita({"stagione": r["stagione"], "competizione": r["Competizione"],
+                              "giornata": r["giornata"], "casa": r["squadra_casa"],
+                              "trasferta": r["squadra_trasferta"], "risultato": r["risultato"] or ""})
+               + f" → {nuovi[i] or '(cancellato)'}"
+               for i, r in righe_prima.items() if (r["risultato"] or "") != (nuovi[i] or "")]
+    return {
+        "messaggio": (f"Nessun risultato è stato salvato: il salvataggio cambierebbe o cancellerebbe "
+                      f"{len(toccate)} partite scritte a mano. Per procedere cancella prima i loro risultati "
+                      f"(anche nello stesso salvataggio) e salva di nuovo."),
+        "errori": ([f"Salvata: {x}" for x in salvate]
+                   + [f"Toccata: {_riga_partita(p)} → {p['effetto']}" for p in toccate]),
+        "salvate": salvate,
+        "partite": toccate,
+    }
 
-    Se una delle partite modificate appartiene a un turno con tabellone
-    fisso (vedi BRACKET_CASCATA), propaga automaticamente il nuovo vincitore
-    nei turni successivi della stessa competizione, sostituendo la squadra
-    e azzerando il punteggio delle sfide toccate (a cascata).
 
-    Se una delle partite modificate (originale o toccata dalla propagazione)
-    è una giornata "decisiva" di una delle 4 coppe principali, oppure una
-    partita della SuperCup, le competizioni che ne dipendono (SuperCup/Cup
-    di 10, oppure solo Cup of 10) vengono azzerate per quella stagione: i
-    dati non sarebbero più coerenti finché non vengono rigenerate
-    manualmente.
-    """
-    ids = [u.id for u in batch.risultati]
-    info_prima = {r["id"]: r for r in info_partite(ids)}
-    # Prima di scrivere: nessuna sfida andata/ritorno può restare in parità senza
-    # rigori (la propagazione non saprebbe chi far passare). Si rifiuta tutto il
-    # blocco, così non resta uno stato scritto a metà.
-    nuovi = {u.id: u.risultato for u in batch.risultati}
-    _controlla_sfide_andata_ritorno(info_prima, nuovi)
-    avvisi = _valida_inserimenti(info_prima, nuovi)
-    _controlla_turno_dopo_scritto(nuovi)
-
+def _salva_e_propaga(batch: RisultatiBatch, info_prima: dict) -> dict:
+    """Scrive i risultati, propaga i vincitori e cancella a catena quello che
+    ne dipende. Solo dentro dbm.correzione_manuale (una transazione)."""
     aggiornate = 0
     for u in batch.risultati:
         if aggiorna_risultato(u.id, u.risultato):
@@ -663,8 +630,47 @@ def aggiorna_risultati(batch: RisultatiBatch):
                 "competizioni_azzerate": ["cup of 10"],
             })
 
-    return {"aggiornate": aggiornate, "invalidato": invalidato, "propagato": giornate_toccate_extra,
-            "avvisi": avvisi}
+    return {"aggiornate": aggiornate, "invalidato": invalidato, "propagato": giornate_toccate_extra}
+
+
+@app.put("/api/partite/risultati")
+def aggiorna_risultati(batch: RisultatiBatch):
+    """Aggiorna in blocco il risultato di una o più partite (per id).
+
+    Se una delle partite modificate appartiene a un turno con tabellone
+    fisso (vedi BRACKET_CASCATA), propaga automaticamente il nuovo vincitore
+    nei turni successivi della stessa competizione, sostituendo la squadra
+    e azzerando il punteggio delle sfide toccate (a cascata).
+
+    Se una delle partite modificate (originale o toccata dalla propagazione)
+    è una giornata "decisiva" di una delle 4 coppe principali, oppure una
+    partita della SuperCup, le competizioni che ne dipendono (SuperCup/Cup
+    di 10, oppure solo Cup of 10) vengono azzerate per quella stagione: i
+    dati non sarebbero più coerenti finché non vengono rigenerate
+    manualmente.
+
+    Tutto avviene in una transazione (dbm.correzione_manuale): se una di
+    queste conseguenze cancellerebbe o cambierebbe una partita scritta a mano
+    (origine manuale o simulata_corretta, con risultato), di qualunque
+    stagione e fuori dalla richiesta, niente viene salvato e la risposta è 409
+    con le partite salvate, quelle toccate e che cosa fare.
+    """
+    ids = [u.id for u in batch.risultati]
+    info_prima = {r["id"]: r for r in info_partite(ids)}
+    # Prima di scrivere: nessuna sfida andata/ritorno può restare in parità senza
+    # rigori (la propagazione non saprebbe chi far passare). Si rifiuta tutto il
+    # blocco, così non resta uno stato scritto a metà.
+    nuovi = {u.id: u.risultato for u in batch.risultati}
+    _controlla_sfide_andata_ritorno(info_prima, nuovi)
+    avvisi = _valida_inserimenti(info_prima, nuovi)
+
+    righe_prima = {r["id"]: r for r in dbm.righe_partite(ids=ids)}
+    try:
+        with dbm.correzione_manuale(nuovi):
+            esito = _salva_e_propaga(batch, info_prima)
+    except dbm.ManualiToccate as e:
+        raise HTTPException(409, _dettaglio_manuali_toccate(righe_prima, nuovi, e.partite)) from e
+    return {**esito, "avvisi": avvisi}
 
 
 # ── Export / Import (backup e trasferimento, in JSON) ───────────────────────
@@ -3813,9 +3819,10 @@ TURNI_COMPETIZIONE: dict[str, list[tuple[str, list[str]]]] = {
 }
 
 MESSAGGIO_MANUALI = (
-    "L'operazione modificherebbe o cancellerebbe {n} partite scritte a mano, e il motore non le tocca mai. "
-    "Sono elencate qui sotto: sono turni che dipendono da quello che vuoi simulare o annullare. Per procedere "
-    "cancella o correggi a mano quei risultati (oppure lasciali e scegli un'operazione che non li coinvolga)."
+    "L'operazione modificherebbe o cancellerebbe {n} partite scritte a mano (anche risultati simulati e poi "
+    "corretti a mano), e il motore non le tocca mai. Sono elencate qui sotto: sono turni che dipendono da quello "
+    "che vuoi simulare o annullare. Per procedere cancella a mano quei risultati e ripeti l'operazione (oppure "
+    "lasciali e scegli un'operazione che non li coinvolga)."
 )
 
 
@@ -3875,15 +3882,12 @@ def _impronta(endpoint: str, req: BaseModel, extra: Optional[dict] = None) -> st
 
 def _risposta(op, impronta: str, **extra) -> dict:
     c = op.conseguenze
-    n = len(c["corrette_perse"])
     return {
         "anteprima": op.anteprima,
         "simulazione_id": None if op.anteprima else op.simulazione_id,
         "impronta": impronta,
         "conteggi": {k: len(v) for k, v in c.items()},
         "conseguenze": c,
-        "avviso_corrette": (f"{n} partite simulate e poi corrette a mano perdono la correzione: "
-                            "sono in conseguenze.corrette_perse" if n else None),
         **extra,
     }
 

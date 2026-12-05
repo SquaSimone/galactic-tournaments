@@ -198,22 +198,27 @@ def test_anteprima_non_scrive_e_la_conferma_scrive_lo_stesso(mondo):
     assert "rifai l'anteprima" in d["messaggio"]
 
 
-def test_anteprima_elenca_cancellazioni_e_corrette_a_parte(mondo):
+def test_simulata_corretta_a_mano_e_protetta_come_una_manuale(mondo):
+    """Un risultato simulato e poi corretto a mano è scritto a mano: risimulare
+    la giornata lo lascia com'è, annullare la stagione è rifiutato con il
+    messaggio che dice come procedere."""
     _stagione(13, max_turni=3)
     corretta = _righe(13, GL, ["Giornata 2"])[0]
     db.aggiorna_risultato(corretta["id"], "4-4")                      # simulata poi corretta a mano
-    assert _righe(13, GL, ["Giornata 2"])[0]["origine"] == "simulata_corretta"
+    corretta = _righe(13, GL, ["Giornata 2"])[0]
+    assert corretta["origine"] == "simulata_corretta" and db.scritta_a_mano(corretta)
     ko = _righe(13, GL, ["Play Off - Andata", "Play Off - Ritorno", "Ottavi League - Andata",
                          "Ottavi League - Ritorno"])
     ant = _giornata(13, GL, "Giornata 2", anteprima=True)
     c = ant["conseguenze"]
     assert {p["id"] for p in c["cancellate_simulate"] + c["cancellate_calendario"]} == {r["id"] for r in ko}
-    assert [(p["id"], p["effetto"], p["risultato"]) for p in c["corrette_perse"]] == [
-        (corretta["id"], "riscritta", "4-4")]
-    assert ant["conteggi"]["corrette_perse"] == 1 and "perdono la correzione" in ant["avviso_corrette"]
-    # annullare la stagione: le corrette contate a parte, incluse nell'operazione
-    ann = _annulla(13, anteprima=True)
-    assert ann["conteggi"]["corrette_perse"] == 1 and ann["conseguenze"]["corrette_perse"][0]["effetto"] == "azzerata"
+    assert corretta["id"] not in {p["id"] for v in c.values() for p in v}       # lasciata com'era
+    assert "corrette_perse" not in c and "avviso_corrette" not in ant
+    stato = _stato(mondo)
+    d = _409(_annulla, 13)
+    assert [p["id"] for p in d["partite"]] == [corretta["id"]] and d["partite"][0]["risultato"] == "4-4"
+    assert "cancella a mano quei risultati e ripeti l'operazione" in d["messaggio"]
+    assert _stato(mondo) == stato
 
 
 # ── Stagione intera ──────────────────────────────────────────────────────────
