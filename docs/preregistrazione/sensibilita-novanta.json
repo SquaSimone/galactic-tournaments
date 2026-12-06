@@ -1,0 +1,1839 @@
+{
+ "titolo": "Sensibilità ai 90' ricostruiti dopo (S1-S2), verifica descrittiva",
+ "criterio": "invariato se per r, κ_tie ed η la differenza dalla stima 6 è sotto un errore standard della stima 6, e se le frequenze previste di supplementari e rigori per stagione cambiano di meno di 0,5 partite; altrimenti cambia",
+ "stima_riferimento": {
+  "id": 6,
+  "impronta_dataset": "48b461e391d9215501c1a8237f6dc32072ebc9bd2a2b9b8bea93fc67ca46b3f5",
+  "partite": 8264,
+  "stagioni": "1-14",
+  "r": 0.5277317254647476,
+  "se_r": 0.08723988296064117,
+  "kappa_tie": 0.3119363631548229,
+  "se_kappa_tie": 0.08126372642856641,
+  "eta": 0.3422474760944791,
+  "se_eta": 0.10752784841794354
+ },
+ "codice": {
+  "commit_base": "edc4f7f",
+  "sha256_script": "98b930adb43bdd7fff98e55b45663163525b88816126aa698309b4ee1634b8ae"
+ },
+ "riproduzione_senza_maschera": {
+  "stessa_impronta": true,
+  "max_delta_theta": 4.123956731660883e-11,
+  "delta_r": -3.31612515225288e-12,
+  "delta_kappa_tie": -1.235977986624448e-11,
+  "max_delta_parametri_distribuzione": 1.1142198275138071e-12
+ },
+ "varianti": {
+  "A": {
+   "partite_mascherate": 27,
+   "per_stagione": {
+    "1": 13,
+    "2": 14
+   },
+   "elenco": [
+    {
+     "stagione": 1,
+     "competizione": "galactic league",
+     "giornata": "Play Off - Ritorno",
+     "indice": 1637,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 11962,
+     "partita": "Tech Poznan-TecnoFull 2-1* [1-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic league",
+     "giornata": "Play Off - Ritorno",
+     "indice": 1638,
+     "finale": [
+      3,
+      3
+     ],
+     "novanta_scritto": [
+      3,
+      2
+     ],
+     "d": 1,
+     "candidati": [
+      [
+       1,
+       0
+      ],
+      [
+       2,
+       1
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "id": 11963,
+     "partita": "Stella Rossa-Tecnodroid 3-3* [3-2]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic league",
+     "giornata": "Ottavi League - Ritorno",
+     "indice": 1649,
+     "finale": [
+      3,
+      2
+     ],
+     "novanta_scritto": [
+      3,
+      1
+     ],
+     "d": 2,
+     "candidati": [
+      [
+       2,
+       0
+      ],
+      [
+       3,
+       1
+      ]
+     ],
+     "id": 11974,
+     "partita": "Rykers-OEM 3-2 [3-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic league",
+     "giornata": "Ottavi League - Ritorno",
+     "indice": 1651,
+     "finale": [
+      3,
+      2
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 11976,
+     "partita": "Pirates-Tech Poznan 3-2 [1-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic league",
+     "giornata": "Ottavi League - Ritorno",
+     "indice": 1652,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 11977,
+     "partita": "Lightning-Nebolus 3-1 [1-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic league",
+     "giornata": "Quarti League - Ritorno",
+     "indice": 1663,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 11988,
+     "partita": "Shadow-Wambas 3-1 [1-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic cup",
+     "giornata": "Turno 2",
+     "indice": 1679,
+     "finale": [
+      2,
+      0
+     ],
+     "novanta_scritto": [
+      0,
+      0
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ]
+     ],
+     "id": 12004,
+     "partita": "Tecnodroid-Oceanic 2-0 [0-0]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "Kings League",
+     "giornata": "Playoff Lega B - Finale",
+     "indice": 1848,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      0,
+      0
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12146,
+     "partita": "Elektras-Pullsar 2-1* [0-0]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "Kings League",
+     "giornata": "Final Four - Finale",
+     "indice": 1853,
+     "finale": [
+      2,
+      3
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12151,
+     "partita": "Shadow-Xenox 2-3* [2-2]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Semifinale",
+     "indice": 2027,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12380,
+     "partita": "Rykers-Team Paradisia 3-1 [1-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "cup of 8",
+     "giornata": "Semifinale Cup of 8",
+     "indice": 2037,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12390,
+     "partita": "Xenox-Shadow 2-1 [1-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "cup of 8",
+     "giornata": "Finale Cup of 8",
+     "indice": 2039,
+     "finale": [
+      1,
+      2
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12392,
+     "partita": "Xenox-Team Paradisia 1-2 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Ottavi di Finale",
+     "indice": 2362,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12955,
+     "partita": "Lightning-Tech Poznan 2-1 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Ottavi di Finale",
+     "indice": 2367,
+     "finale": [
+      3,
+      2
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12960,
+     "partita": "Real Galactic-Shadow 3-2 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Quarti di Finale",
+     "indice": 2426,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12966,
+     "partita": "Xenox-Atletico Galaxy 3-1 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "intergalactic supercup",
+     "giornata": "Semifinale SuperCup",
+     "indice": 2431,
+     "finale": [
+      4,
+      2
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12970,
+     "partita": "Xenox-Team Paradisia 4-2 [2-2]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "cup of 8",
+     "giornata": "Semifinale Cup of 8",
+     "indice": 2438,
+     "finale": [
+      1,
+      2
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12977,
+     "partita": "Lightning-Snow Kids 1-2 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "cup of 8",
+     "giornata": "Finale Cup of 8",
+     "indice": 2440,
+     "finale": [
+      3,
+      2
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12979,
+     "partita": "Snow Kids-Xenox 3-2 [2-2]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Ottavi di Finale",
+     "indice": 2848,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      0,
+      0
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12370,
+     "partita": "Real Galactic-Tecnodroid 2-1 [0-0]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic league",
+     "giornata": "Play Off - Ritorno",
+     "indice": 3883,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      2,
+      1
+     ],
+     "d": 1,
+     "candidati": [
+      [
+       1,
+       0
+      ],
+      [
+       2,
+       1
+      ]
+     ],
+     "id": 12545,
+     "partita": "Akillians-TecnoFull 3-1* [2-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic league",
+     "giornata": "Play Off - Ritorno",
+     "indice": 3938,
+     "finale": [
+      4,
+      3
+     ],
+     "novanta_scritto": [
+      3,
+      1
+     ],
+     "d": 2,
+     "candidati": [
+      [
+       2,
+       0
+      ],
+      [
+       3,
+       1
+      ],
+      [
+       4,
+       2
+      ]
+     ],
+     "id": 12552,
+     "partita": "Red Tigers-Hazars 4-3* [3-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic league",
+     "giornata": "Quarti League - Ritorno",
+     "indice": 4207,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      2,
+      1
+     ],
+     "d": 1,
+     "candidati": [
+      [
+       1,
+       0
+      ],
+      [
+       2,
+       1
+      ]
+     ],
+     "id": 12573,
+     "partita": "Snow Kids-Team Paradisia 3-1 [2-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Turno 2",
+     "indice": 5961,
+     "finale": [
+      2,
+      3
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12589,
+     "partita": "Shining Swarm-Nebolus 2-3 [2-2]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Turno 2",
+     "indice": 5972,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12600,
+     "partita": "Rykers-Xenox 2-1 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Ottavi di Finale",
+     "indice": 5976,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12604,
+     "partita": "Tecnodroid-Hazars 2-1 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Ottavi di Finale",
+     "indice": 5977,
+     "finale": [
+      3,
+      2
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12605,
+     "partita": "Red Devil-TecnoFull 3-2 [2-2]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Ottavi di Finale",
+     "indice": 5978,
+     "finale": [
+      1,
+      3
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12606,
+     "partita": "Tech Poznan-Atletico Galaxy 1-3 [1-1]"
+    }
+   ],
+   "confronto": {
+    "r": {
+     "stima_6": 0.5277317254647476,
+     "variante": 0.5232786874899498,
+     "differenza": -0.004453037974797791,
+     "se_stima_6": 0.08723988296064117,
+     "differenza_su_se": -0.05104360326579997,
+     "sotto_un_se": true
+    },
+    "kappa_tie": {
+     "stima_6": 0.3119363631548229,
+     "variante": 0.3093843631595798,
+     "differenza": -0.002551999995243137,
+     "se_stima_6": 0.08126372642856641,
+     "differenza_su_se": -0.031403925310838805,
+     "sotto_un_se": true
+    },
+    "eta": {
+     "stima_6": 0.3422474760944791,
+     "variante": 0.34233391822143994,
+     "differenza": 8.644212696085063e-05,
+     "se_stima_6": 0.10752784841794354,
+     "differenza_su_se": 0.0008039045534033557,
+     "sotto_un_se": true
+    },
+    "frequenze_per_stagione": {
+     "1": {
+      "stima_6": {
+       "supplementari": 19.575844673487815,
+       "rigori": 6.450824224005204
+      },
+      "variante": {
+       "supplementari": 19.56975531207278,
+       "rigori": 6.44938951454933
+      },
+      "differenza": {
+       "supplementari": -0.00608936141503591,
+       "rigori": -0.0014347094558733176
+      },
+      "sotto_0_5": true
+     },
+     "2": {
+      "stima_6": {
+       "supplementari": 20.379877450240652,
+       "rigori": 6.790605154123979
+      },
+      "variante": {
+       "supplementari": 20.372437048035028,
+       "rigori": 6.788454268904979
+      },
+      "differenza": {
+       "supplementari": -0.0074404022056242525,
+       "rigori": -0.002150885218999754
+      },
+      "sotto_0_5": true
+     },
+     "3": {
+      "stima_6": {
+       "supplementari": 21.420606703875407,
+       "rigori": 7.057203253218717
+      },
+      "variante": {
+       "supplementari": 21.41305939929376,
+       "rigori": 7.05493192229514
+      },
+      "differenza": {
+       "supplementari": -0.007547304581645875,
+       "rigori": -0.0022713309235777857
+      },
+      "sotto_0_5": true
+     },
+     "4": {
+      "stima_6": {
+       "supplementari": 20.63190079073632,
+       "rigori": 6.37986199786615
+      },
+      "variante": {
+       "supplementari": 20.625257044675227,
+       "rigori": 6.3783468696596595
+      },
+      "differenza": {
+       "supplementari": -0.006643746061094191,
+       "rigori": -0.001515128206490246
+      },
+      "sotto_0_5": true
+     },
+     "5": {
+      "stima_6": {
+       "supplementari": 19.339495445887987,
+       "rigori": 5.815473987672464
+      },
+      "variante": {
+       "supplementari": 19.3327918495834,
+       "rigori": 5.813391491566822
+      },
+      "differenza": {
+       "supplementari": -0.006703596304586057,
+       "rigori": -0.002082496105641596
+      },
+      "sotto_0_5": true
+     },
+     "6": {
+      "stima_6": {
+       "supplementari": 21.460036621504123,
+       "rigori": 6.495578821119572
+      },
+      "variante": {
+       "supplementari": 21.45330468134734,
+       "rigori": 6.493582578456099
+      },
+      "differenza": {
+       "supplementari": -0.006731940156782912,
+       "rigori": -0.0019962426634734243
+      },
+      "sotto_0_5": true
+     },
+     "7": {
+      "stima_6": {
+       "supplementari": 22.14577653891866,
+       "rigori": 7.431051835442204
+      },
+      "variante": {
+       "supplementari": 22.137654597826998,
+       "rigori": 7.428074022152495
+      },
+      "differenza": {
+       "supplementari": -0.008121941091662421,
+       "rigori": -0.0029778132897098075
+      },
+      "sotto_0_5": true
+     },
+     "8": {
+      "stima_6": {
+       "supplementari": 23.232099430576785,
+       "rigori": 7.925130014624276
+      },
+      "variante": {
+       "supplementari": 23.223841771320238,
+       "rigori": 7.9221494455030035
+      },
+      "differenza": {
+       "supplementari": -0.008257659256546646,
+       "rigori": -0.002980569121272758
+      },
+      "sotto_0_5": true
+     },
+     "9": {
+      "stima_6": {
+       "supplementari": 21.94794423186284,
+       "rigori": 7.275278656830867
+      },
+      "variante": {
+       "supplementari": 21.9400287396518,
+       "rigori": 7.272794747951779
+      },
+      "differenza": {
+       "supplementari": -0.007915492211040487,
+       "rigori": -0.0024839088790882258
+      },
+      "sotto_0_5": true
+     },
+     "10": {
+      "stima_6": {
+       "supplementari": 22.227120251282326,
+       "rigori": 7.608893959192369
+      },
+      "variante": {
+       "supplementari": 22.219054443563348,
+       "rigori": 7.605946584055433
+      },
+      "differenza": {
+       "supplementari": -0.008065807718978135,
+       "rigori": -0.0029473751369364365
+      },
+      "sotto_0_5": true
+     },
+     "11": {
+      "stima_6": {
+       "supplementari": 23.415195168700823,
+       "rigori": 8.374625970217446
+      },
+      "variante": {
+       "supplementari": 23.405723645754865,
+       "rigori": 8.371073950953303
+      },
+      "differenza": {
+       "supplementari": -0.0094715229459581,
+       "rigori": -0.003552019264143169
+      },
+      "sotto_0_5": true
+     },
+     "12": {
+      "stima_6": {
+       "supplementari": 23.00355931902985,
+       "rigori": 7.987166869914216
+      },
+      "variante": {
+       "supplementari": 22.995366256749026,
+       "rigori": 7.9844675407884536
+      },
+      "differenza": {
+       "supplementari": -0.008193062280824392,
+       "rigori": -0.0026993291257628726
+      },
+      "sotto_0_5": true
+     },
+     "13": {
+      "stima_6": {
+       "supplementari": 22.678475566638745,
+       "rigori": 7.550419439050632
+      },
+      "variante": {
+       "supplementari": 22.6717607043409,
+       "rigori": 7.548654043871132
+      },
+      "differenza": {
+       "supplementari": -0.006714862297844348,
+       "rigori": -0.001765395179500473
+      },
+      "sotto_0_5": true
+     },
+     "14": {
+      "stima_6": {
+       "supplementari": 22.30693177588222,
+       "rigori": 7.285891138486062
+      },
+      "variante": {
+       "supplementari": 22.30083959483011,
+       "rigori": 7.284516833361937
+      },
+      "differenza": {
+       "supplementari": -0.0060921810521108455,
+       "rigori": -0.0013743051241252857
+      },
+      "sotto_0_5": true
+     }
+    },
+    "esito": "invariato"
+   },
+   "descrittivo": {
+    "phi": {
+     "stima_6": 0.7210304737685258,
+     "variante": 0.7218258811817012
+    },
+    "loglik_media_su_dati_mascherati": {
+     "parametri_stima_6": -24874.098501550987,
+     "parametri_ristimati": -24873.855462603795
+    },
+    "loglik_distribuzione_pesata_su_dati_mascherati": {
+     "parametri_stima_6": -24151.88454569121,
+     "parametri_ristimati": -24151.86502864818
+    },
+    "max_delta_forze_s1_s2": 0.0005546111598155323,
+    "max_delta_forze_tutte": 0.000562531683098999,
+    "salto_pullsar_s4_s5": {
+     "stima_6": 0.3407466079175625,
+     "variante": 0.34057647098288185
+    }
+   },
+   "secondi": 166.8
+  },
+  "B": {
+   "partite_mascherate": 18,
+   "per_stagione": {
+    "1": 4,
+    "2": 14
+   },
+   "elenco": [
+    {
+     "stagione": 1,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Semifinale",
+     "indice": 2027,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12380,
+     "partita": "Rykers-Team Paradisia 3-1 [1-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "cup of 8",
+     "giornata": "Semifinale Cup of 8",
+     "indice": 2037,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12390,
+     "partita": "Xenox-Shadow 2-1 [1-1]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "cup of 8",
+     "giornata": "Finale Cup of 8",
+     "indice": 2039,
+     "finale": [
+      1,
+      2
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12392,
+     "partita": "Xenox-Team Paradisia 1-2 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Ottavi di Finale",
+     "indice": 2362,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12955,
+     "partita": "Lightning-Tech Poznan 2-1 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Ottavi di Finale",
+     "indice": 2367,
+     "finale": [
+      3,
+      2
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12960,
+     "partita": "Real Galactic-Shadow 3-2 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Quarti di Finale",
+     "indice": 2426,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12966,
+     "partita": "Xenox-Atletico Galaxy 3-1 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "intergalactic supercup",
+     "giornata": "Semifinale SuperCup",
+     "indice": 2431,
+     "finale": [
+      4,
+      2
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12970,
+     "partita": "Xenox-Team Paradisia 4-2 [2-2]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "cup of 8",
+     "giornata": "Semifinale Cup of 8",
+     "indice": 2438,
+     "finale": [
+      1,
+      2
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12977,
+     "partita": "Lightning-Snow Kids 1-2 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "cup of 8",
+     "giornata": "Finale Cup of 8",
+     "indice": 2440,
+     "finale": [
+      3,
+      2
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12979,
+     "partita": "Snow Kids-Xenox 3-2 [2-2]"
+    },
+    {
+     "stagione": 1,
+     "competizione": "galactic champions cup",
+     "giornata": "Fase 3 - Ottavi di Finale",
+     "indice": 2848,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      0,
+      0
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12370,
+     "partita": "Real Galactic-Tecnodroid 2-1 [0-0]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic league",
+     "giornata": "Play Off - Ritorno",
+     "indice": 3883,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      2,
+      1
+     ],
+     "d": 1,
+     "candidati": [
+      [
+       1,
+       0
+      ],
+      [
+       2,
+       1
+      ]
+     ],
+     "id": 12545,
+     "partita": "Akillians-TecnoFull 3-1* [2-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic league",
+     "giornata": "Play Off - Ritorno",
+     "indice": 3938,
+     "finale": [
+      4,
+      3
+     ],
+     "novanta_scritto": [
+      3,
+      1
+     ],
+     "d": 2,
+     "candidati": [
+      [
+       2,
+       0
+      ],
+      [
+       3,
+       1
+      ],
+      [
+       4,
+       2
+      ]
+     ],
+     "id": 12552,
+     "partita": "Red Tigers-Hazars 4-3* [3-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic league",
+     "giornata": "Quarti League - Ritorno",
+     "indice": 4207,
+     "finale": [
+      3,
+      1
+     ],
+     "novanta_scritto": [
+      2,
+      1
+     ],
+     "d": 1,
+     "candidati": [
+      [
+       1,
+       0
+      ],
+      [
+       2,
+       1
+      ]
+     ],
+     "id": 12573,
+     "partita": "Snow Kids-Team Paradisia 3-1 [2-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Turno 2",
+     "indice": 5961,
+     "finale": [
+      2,
+      3
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12589,
+     "partita": "Shining Swarm-Nebolus 2-3 [2-2]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Turno 2",
+     "indice": 5972,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12600,
+     "partita": "Rykers-Xenox 2-1 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Ottavi di Finale",
+     "indice": 5976,
+     "finale": [
+      2,
+      1
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12604,
+     "partita": "Tecnodroid-Hazars 2-1 [1-1]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Ottavi di Finale",
+     "indice": 5977,
+     "finale": [
+      3,
+      2
+     ],
+     "novanta_scritto": [
+      2,
+      2
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "id": 12605,
+     "partita": "Red Devil-TecnoFull 3-2 [2-2]"
+    },
+    {
+     "stagione": 2,
+     "competizione": "galactic cup",
+     "giornata": "Ottavi di Finale",
+     "indice": 5978,
+     "finale": [
+      1,
+      3
+     ],
+     "novanta_scritto": [
+      1,
+      1
+     ],
+     "d": 0,
+     "candidati": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "id": 12606,
+     "partita": "Tech Poznan-Atletico Galaxy 1-3 [1-1]"
+    }
+   ],
+   "confronto": {
+    "r": {
+     "stima_6": 0.5277317254647476,
+     "variante": 0.5249209130282817,
+     "differenza": -0.0028108124364658593,
+     "se_stima_6": 0.08723988296064117,
+     "differenza_su_se": -0.03221935129984041,
+     "sotto_un_se": true
+    },
+    "kappa_tie": {
+     "stima_6": 0.3119363631548229,
+     "variante": 0.31030597813525085,
+     "differenza": -0.0016303850195720782,
+     "se_stima_6": 0.08126372642856641,
+     "differenza_su_se": -0.02006288772648449,
+     "sotto_un_se": true
+    },
+    "eta": {
+     "stima_6": 0.3422474760944791,
+     "variante": 0.34228845264958613,
+     "differenza": 4.097655510704179e-05,
+     "se_stima_6": 0.10752784841794354,
+     "differenza_su_se": 0.00038107853649012373,
+     "sotto_un_se": true
+    },
+    "frequenze_per_stagione": {
+     "1": {
+      "stima_6": {
+       "supplementari": 19.575844673487815,
+       "rigori": 6.450824224005204
+      },
+      "variante": {
+       "supplementari": 19.572333170375916,
+       "rigori": 6.449995345255602
+      },
+      "differenza": {
+       "supplementari": -0.0035115031118984064,
+       "rigori": -0.0008288787496013583
+      },
+      "sotto_0_5": true
+     },
+     "2": {
+      "stima_6": {
+       "supplementari": 20.379877450240652,
+       "rigori": 6.790605154123979
+      },
+      "variante": {
+       "supplementari": 20.375599648171782,
+       "rigori": 6.789376390108173
+      },
+      "differenza": {
+       "supplementari": -0.0042778020688700735,
+       "rigori": -0.0012287640158055169
+      },
+      "sotto_0_5": true
+     },
+     "3": {
+      "stima_6": {
+       "supplementari": 21.420606703875407,
+       "rigori": 7.057203253218717
+      },
+      "variante": {
+       "supplementari": 21.416266048240796,
+       "rigori": 7.055902843154391
+      },
+      "differenza": {
+       "supplementari": -0.004340655634610613,
+       "rigori": -0.0013004100643261296
+      },
+      "sotto_0_5": true
+     },
+     "4": {
+      "stima_6": {
+       "supplementari": 20.63190079073632,
+       "rigori": 6.37986199786615
+      },
+      "variante": {
+       "supplementari": 20.628081586454186,
+       "rigori": 6.378996513445677
+      },
+      "differenza": {
+       "supplementari": -0.0038192042821343364,
+       "rigori": -0.0008654844204727397
+      },
+      "sotto_0_5": true
+     },
+     "5": {
+      "stima_6": {
+       "supplementari": 19.339495445887987,
+       "rigori": 5.815473987672464
+      },
+      "variante": {
+       "supplementari": 19.335645795197717,
+       "rigori": 5.814284009077026
+      },
+      "differenza": {
+       "supplementari": -0.003849650690270323,
+       "rigori": -0.0011899785954376796
+      },
+      "sotto_0_5": true
+     },
+     "6": {
+      "stima_6": {
+       "supplementari": 21.460036621504123,
+       "rigori": 6.495578821119572
+      },
+      "variante": {
+       "supplementari": 21.456164861131093,
+       "rigori": 6.494433952077021
+      },
+      "differenza": {
+       "supplementari": -0.0038717603730304972,
+       "rigori": -0.0011448690425517327
+      },
+      "sotto_0_5": true
+     },
+     "7": {
+      "stima_6": {
+       "supplementari": 22.14577653891866,
+       "rigori": 7.431051835442204
+      },
+      "variante": {
+       "supplementari": 22.14110613054718,
+       "rigori": 7.4293426953704245
+      },
+      "differenza": {
+       "supplementari": -0.0046704083714814715,
+       "rigori": -0.0017091400717799132
+      },
+      "sotto_0_5": true
+     },
+     "8": {
+      "stima_6": {
+       "supplementari": 23.232099430576785,
+       "rigori": 7.925130014624276
+      },
+      "variante": {
+       "supplementari": 23.227345354197492,
+       "rigori": 7.9234124548771705
+      },
+      "differenza": {
+       "supplementari": -0.004754076379292371,
+       "rigori": -0.0017175597471057458
+      },
+      "sotto_0_5": true
+     },
+     "9": {
+      "stima_6": {
+       "supplementari": 21.94794423186284,
+       "rigori": 7.275278656830867
+      },
+      "variante": {
+       "supplementari": 21.94339413666895,
+       "rigori": 7.273856814814716
+      },
+      "differenza": {
+       "supplementari": -0.004550095193891934,
+       "rigori": -0.0014218420161515866
+      },
+      "sotto_0_5": true
+     },
+     "10": {
+      "stima_6": {
+       "supplementari": 22.227120251282326,
+       "rigori": 7.608893959192369
+      },
+      "variante": {
+       "supplementari": 22.2224798628864,
+       "rigori": 7.6071967648946455
+      },
+      "differenza": {
+       "supplementari": -0.004640388395927175,
+       "rigori": -0.0016971942977237475
+      },
+      "sotto_0_5": true
+     },
+     "11": {
+      "stima_6": {
+       "supplementari": 23.415195168700823,
+       "rigori": 8.374625970217446
+      },
+      "variante": {
+       "supplementari": 23.409751409781858,
+       "rigori": 8.372584829051718
+      },
+      "differenza": {
+       "supplementari": -0.005443758918964647,
+       "rigori": -0.0020411411657281775
+      },
+      "sotto_0_5": true
+     },
+     "12": {
+      "stima_6": {
+       "supplementari": 23.00355931902985,
+       "rigori": 7.987166869914216
+      },
+      "variante": {
+       "supplementari": 22.998841887572052,
+       "rigori": 7.985608470398296
+      },
+      "differenza": {
+       "supplementari": -0.004717431457798682,
+       "rigori": -0.0015583995159200725
+      },
+      "sotto_0_5": true
+     },
+     "13": {
+      "stima_6": {
+       "supplementari": 22.678475566638745,
+       "rigori": 7.550419439050632
+      },
+      "variante": {
+       "supplementari": 22.6745984410795,
+       "rigori": 7.549386517651892
+      },
+      "differenza": {
+       "supplementari": -0.0038771255592457976,
+       "rigori": -0.0010329213987398944
+      },
+      "sotto_0_5": true
+     },
+     "14": {
+      "stima_6": {
+       "supplementari": 22.30693177588222,
+       "rigori": 7.285891138486062
+      },
+      "variante": {
+       "supplementari": 22.303407644639343,
+       "rigori": 7.285082252136732
+      },
+      "differenza": {
+       "supplementari": -0.003524131242876649,
+       "rigori": -0.0008088863493300735
+      },
+      "sotto_0_5": true
+     }
+    },
+    "esito": "invariato"
+   },
+   "descrittivo": {
+    "phi": {
+     "stima_6": 0.7210304737685258,
+     "variante": 0.7217372354731302
+    },
+    "loglik_media_su_dati_mascherati": {
+     "parametri_stima_6": -24880.47823895728,
+     "parametri_ristimati": -24880.404429268085
+    },
+    "loglik_distribuzione_pesata_su_dati_mascherati": {
+     "parametri_stima_6": -24152.25196839497,
+     "parametri_ristimati": -24152.239756858584
+    },
+    "max_delta_forze_s1_s2": 0.00031271247091141374,
+    "max_delta_forze_tutte": 0.0003169926220453201,
+    "salto_pullsar_s4_s5": {
+     "stima_6": 0.3407466079175625,
+     "variante": 0.3406511523047957
+    }
+   },
+   "secondi": 205.5
+  }
+ },
+ "secondi_totali": 586.7
+}
