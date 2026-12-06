@@ -77,3 +77,21 @@ def test_candidati_90(testo, candidati):
 ])
 def test_esito_punteggio_scritto(testo, esito):
     assert esito_punteggio_scritto(parse_risultato(testo)) == esito
+
+
+def test_asterisco_non_cambia_nulla_nella_stima():
+    """L'asterisco (chi passa il turno, solo informativo) non conta per la
+    stima: la 14501 "2-2* (3-2)" del DB va trattata come la 14358 "2-2 (4-3)",
+    ai rigori con il 90' censurato. Lo stesso per le partite decise ai
+    supplementari con il 90' scritto."""
+    for con, senza in (("2-2* (3-2)", "2-2 (3-2)"), ("2-1* [1-1]", "2-1 [1-1]"), ("3-3* [3-2]", "3-3 [3-2]")):
+        a, b = parse_risultato(con), parse_risultato(senza)
+        assert a.asterisco and not b.asterisco
+        assert (a.finale, a.novanta_scritto, a.rigori, a.caso) == (b.finale, b.novanta_scritto, b.rigori, b.caso)
+        assert a.candidati_90() == b.candidati_90() and a.novanta == b.novanta
+        assert a.supplementari_giocati == b.supplementari_giocati
+    a, b = parse_risultato("2-2* (3-2)"), parse_risultato("2-2 (4-3)")
+    for r in (a, b):
+        assert r.caso is Caso.RIGORI and r.rigori is not None            # contata fra i rigori
+        assert r.novanta is None and not r.novanta_osservato               # 90' censurato
+        assert r.candidati_90() == [(2, 2), (1, 1), (0, 0)]
