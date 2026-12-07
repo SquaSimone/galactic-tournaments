@@ -1,0 +1,325 @@
+{
+ "titolo": "Robustezza all'ordine delle valutazioni S13 e S14",
+ "natura": "CONTROLLO A POSTERIORI: non previsto dai protocolli di S13 e S14, eseguito il 07/12/2026 dopo le valutazioni ufficiali. Non cambia i report ufficiali, che restano quelli committati.",
+ "regola": "la stessa della S15 (protocollo s15-1, sezione 9): stessa decisione in tutte le esecuzioni: robusta; decisione che cambia: al limite, dipendente dal rumore Monte Carlo, non contata né come superata né come fallita",
+ "dati": {
+  "dump": "db-backup/galactic_tournaments-2026-12-07-riproduzione-report-s13-s15.dump",
+  "sha256_dump": "4a4a19238dc6fe503f2fa8aeda94e7a5ef7fc431ec67de8feddff41fa121ca40",
+  "db": "copia temporanea galactic_ordine ripristinata dal dump, poi eliminata"
+ },
+ "codice": {
+  "ordine_fisico_id_permutazioni": "b8561cb (prima dell'ordine canonico)",
+  "ordine_canonico": "commit che introduce l'ordine canonico in carica_partite (questo commit)",
+  "thread_blas": 1
+ },
+ "esecuzioni": {
+  "ufficiale": "report committato (ordine fisico delle righe nel DB)",
+  "ordine_canonico": "codice nuovo: carica_partite ordina per la chiave dell'impronta",
+  "ordine_id": "codice b8561cb, righe ordinate per id",
+  "permutazione_15001": "codice b8561cb, np.random.default_rng(15001).permutation delle righe",
+  "permutazione_15002": "codice b8561cb, np.random.default_rng(15002).permutation delle righe",
+  "permutazione_15003": "codice b8561cb, np.random.default_rng(15003).permutation delle righe",
+  "permutazione_15004": "codice b8561cb, np.random.default_rng(15004).permutation delle righe",
+  "permutazione_15005": "codice b8561cb, np.random.default_rng(15005).permutation delle righe"
+ },
+ "riproduzione_report_ufficiali_con_b8561cb_dal_dump": {
+  "S13": {
+   "scarto_massimo": 7.105427357601002e-15,
+   "stessa_struttura": true
+  },
+  "S14": {
+   "scarto_massimo": 3.552713678800501e-15,
+   "stessa_struttura": true
+  },
+  "S15": {
+   "scarto_massimo": 0.0,
+   "stessa_struttura": true
+  }
+ },
+ "stagioni": {
+  "S13": {
+   "sha256_report": {
+    "ufficiale": "b25bc8d6ca1f239189650f0c4ad8c2ec44501c2ee1c28906fc446ae3304b04f6",
+    "ordine_canonico": "ac8d462c6f2f1d30b0071e203948f456d85add2ab82c14fde2f2d3cf20f7930d",
+    "ordine_id": "8974007a59c4fdb29880027334e0c02c9942467253b2a9797f36d73aa502055e",
+    "permutazione_15001": "321a3347de7f581d52e02caf24a7d7894104625f6fab3197ed4a4934b007ad3b",
+    "permutazione_15002": "9081bef6d375149cb01d3de94760db1ededa018f96ae8906248c4f9276fbbd67",
+    "permutazione_15003": "be131d8456883b2321d561312724f67eb8f9995381eb0aa27df168d43ebd73ed",
+    "permutazione_15004": "02f467ce0cd07da7340ab3f7cc80a29f6008efcd6ddb90298067f0c37d5c1c8a",
+    "permutazione_15005": "c7cf9403758c6140959587f11520ada345b9a01a43621787ccd63c8e8782bbfd"
+   },
+   "metriche": {
+    "gol_90": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "logscore_M_meno_A": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "logscore_M_meno_B": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "dss_A_meno_M": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "dss_B_meno_M": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "forma_condizionata_al_totale": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    }
+   },
+   "forma_condizionata_al_totale": {
+    "ufficiale": {
+     "somma_z2": 12.095513022980377,
+     "soglia_somma_z2_95": 12.890762739835344,
+     "p": 0.0605,
+     "decisione": "passa"
+    },
+    "ordine_canonico": {
+     "somma_z2": 11.876564219326866,
+     "soglia_somma_z2_95": 12.940675185832328,
+     "p": 0.0675,
+     "decisione": "passa"
+    },
+    "ordine_id": {
+     "somma_z2": 11.4976508406252,
+     "soglia_somma_z2_95": 13.179566376709488,
+     "p": 0.075,
+     "decisione": "passa"
+    },
+    "permutazione_15001": {
+     "somma_z2": 12.500358991421884,
+     "soglia_somma_z2_95": 12.771872290890027,
+     "p": 0.0545,
+     "decisione": "passa"
+    },
+    "permutazione_15002": {
+     "somma_z2": 11.844377449633123,
+     "soglia_somma_z2_95": 12.918897836652771,
+     "p": 0.064,
+     "decisione": "passa"
+    },
+    "permutazione_15003": {
+     "somma_z2": 12.062849385497177,
+     "soglia_somma_z2_95": 12.984183061955834,
+     "p": 0.066,
+     "decisione": "passa"
+    },
+    "permutazione_15004": {
+     "somma_z2": 11.79597623065972,
+     "soglia_somma_z2_95": 13.468172019855892,
+     "p": 0.072,
+     "decisione": "passa"
+    },
+    "permutazione_15005": {
+     "somma_z2": 11.574463621391942,
+     "soglia_somma_z2_95": 12.63374688489718,
+     "p": 0.068,
+     "decisione": "passa"
+    }
+   }
+  },
+  "S14": {
+   "sha256_report": {
+    "ufficiale": "1d4606af23b07b06747124a511898dcbf6afb8bb2312bd00100f79a90985b646",
+    "ordine_canonico": "48721c150c02292cc6841f6dac26b5b0fce2cf3e1c6fa5195f1abb6cce047113",
+    "ordine_id": "fc54d5f873b2351368912491b6cf81f93d55ac5d053df3d0b1268298fa833cfe",
+    "permutazione_15001": "0bae303429f882a2b7a05ae3619b95a8231041cb7df7cd28aa089139d770b285",
+    "permutazione_15002": "c90f036614808ec209f53bd666e8b2251dc456d6032afd90df3c2c8d8035d00d",
+    "permutazione_15003": "c3f0ac4f7567613ab7c61dbb2ccba09cd309e5e65eda5fcba8f3f2b7ef944944",
+    "permutazione_15004": "66a6b365fa7bccd50f2007eae4f85d1ce261bd4454ccfde4d2a05be032539120",
+    "permutazione_15005": "d5e38bde86e9ec689a95990fd2b5051d737f87c8433b4730b5536580303911be"
+   },
+   "metriche": {
+    "gol_90": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "logscore_M_meno_A": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "logscore_M_meno_B": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "dss_A_meno_M": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "dss_B_meno_M": {
+     "decisioni": {
+      "ufficiale": "passa",
+      "ordine_canonico": "passa",
+      "ordine_id": "passa",
+      "permutazione_15001": "passa",
+      "permutazione_15002": "passa",
+      "permutazione_15003": "passa",
+      "permutazione_15004": "passa",
+      "permutazione_15005": "passa"
+     },
+     "esito": "robusta: passa in tutte le esecuzioni"
+    },
+    "forma_condizionata_al_totale": {
+     "decisioni": {
+      "ufficiale": "fallisce",
+      "ordine_canonico": "fallisce",
+      "ordine_id": "fallisce",
+      "permutazione_15001": "fallisce",
+      "permutazione_15002": "fallisce",
+      "permutazione_15003": "fallisce",
+      "permutazione_15004": "fallisce",
+      "permutazione_15005": "fallisce"
+     },
+     "esito": "robusta: fallisce in tutte le esecuzioni"
+    }
+   },
+   "forma_condizionata_al_totale": {
+    "ufficiale": {
+     "somma_z2": 18.841204516642986,
+     "soglia_somma_z2_95": 13.152659331217375,
+     "p": 0.0115,
+     "decisione": "fallisce"
+    },
+    "ordine_canonico": {
+     "somma_z2": 19.370152541521758,
+     "soglia_somma_z2_95": 13.308456047418977,
+     "p": 0.0085,
+     "decisione": "fallisce"
+    },
+    "ordine_id": {
+     "somma_z2": 18.45479704873904,
+     "soglia_somma_z2_95": 12.910501633748366,
+     "p": 0.0085,
+     "decisione": "fallisce"
+    },
+    "permutazione_15001": {
+     "somma_z2": 19.050020576318982,
+     "soglia_somma_z2_95": 12.698877234808533,
+     "p": 0.0135,
+     "decisione": "fallisce"
+    },
+    "permutazione_15002": {
+     "somma_z2": 18.23835501052099,
+     "soglia_somma_z2_95": 13.361517298145396,
+     "p": 0.011,
+     "decisione": "fallisce"
+    },
+    "permutazione_15003": {
+     "somma_z2": 19.037101895224733,
+     "soglia_somma_z2_95": 13.002541246831457,
+     "p": 0.0095,
+     "decisione": "fallisce"
+    },
+    "permutazione_15004": {
+     "somma_z2": 18.662884955054853,
+     "soglia_somma_z2_95": 13.07726317440631,
+     "p": 0.01,
+     "decisione": "fallisce"
+    },
+    "permutazione_15005": {
+     "somma_z2": 19.82357649273544,
+     "soglia_somma_z2_95": 12.887498064092863,
+     "p": 0.0085,
+     "decisione": "fallisce"
+    }
+   }
+  }
+ }
+}

@@ -304,7 +304,7 @@ def leggi_partite_per_stima() -> pd.DataFrame:
     una ri-stima imparerebbe dai propri output."""
     with _connessione() as conn:
         _ensure_origine(conn)
-        return pd.read_sql(text("SELECT * FROM partite WHERE origine = :o"), conn, params={"o": MANUALE})
+        return pd.read_sql(text("SELECT * FROM partite WHERE origine = :o ORDER BY id"), conn, params={"o": MANUALE})
 
 
 def stagioni_presenti() -> list[int]:

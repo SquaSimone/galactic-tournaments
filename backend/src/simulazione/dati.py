@@ -235,7 +235,13 @@ def carica_partite(righe: Iterable[Mapping], registro: RegistroSquadre | None = 
     tutte = list(righe)
     righe = [r for r in tutte if r.get("origine") in (None, "manuale")]
     storico = Storico(impronta=impronta_righe(righe), escluse_non_manuali=len(tutte) - len(righe))
-    for i, riga in enumerate(righe):
+    # Ordine canonico: le partite si visitano nell'ordine della chiave
+    # dell'impronta, che dipende solo dal contenuto. Così la stima non dipende
+    # dall'ordine in cui arrivano le righe (ordine fisico di Postgres, che
+    # cambia a ogni UPDATE, o ordine di un export). `indice` resta la
+    # posizione nella sorgente.
+    for i in sorted(range(len(righe)), key=lambda k: (_riga_canonica(righe[k]), k)):
+        riga = righe[i]
         testo = str(riga.get("risultato") or "").strip()
         if not testo:
             storico.scartate.append(Scarto(i, "senza risultato", riga))
