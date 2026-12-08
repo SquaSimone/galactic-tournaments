@@ -139,6 +139,31 @@ def test_drill_down_e_testa_a_testa_con_il_nome_pubblico(con_s13):
     assert st == st2 == 200 and pub == main._squadre_pubbliche(inte)
 
 
+def test_si_traduce_solo_il_nome_intero():
+    """Un nome di squadra si traduce solo come parola intera: da solo, come chiave
+    o dentro una frase ("Vincente Gyras", "Snow Kids-Gyras"). Mai a pezzi, dentro
+    una parola più lunga; numeri e altri tipi restano come sono."""
+    prima = {"sola": "Gyras", "frase": "Vincente Gyras (2-1)", "coppia": "Snow Kids-Gyras",
+             "Gyras": 3, "dentro": "Gyrasco", "prima": "XGyras", "dopo": "Snow Kidsx", "trattino_basso": "Gyras_2",
+             "minuscolo": "gyras", "numeri": [1, 2.5, None, True], "elenco": ["Wambas", "Wambas FC"]}
+    dopo = main._squadre_pubbliche(prima)
+    assert dopo == {"sola": "Gyrex", "frase": "Vincente Gyrex (2-1)", "coppia": "Nivalis-Gyrex",
+                    "Gyrex": 3, "dentro": "Gyrasco", "prima": "XGyras", "dopo": "Snow Kidsx", "trattino_basso": "Gyras_2",
+                    "minuscolo": "gyras", "numeri": [1, 2.5, None, True], "elenco": ["Wandara", "Wandara FC"]}
+
+
+def test_il_frontend_non_cerca_niente_per_nome_di_squadra():
+    """Colori, loghi e ricerche del frontend non dipendono dal nome delle squadre:
+    nel codice dell'interfaccia non c'è nessun nome interno di squadra, quindi
+    le 6 squadre rinominate si comportano come le altre 30."""
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[2] / "src"
+    sorgenti = [p for p in src.rglob("*") if p.suffix in (".ts", ".tsx", ".css", ".json", ".html")]
+    assert sorgenti
+    trovati = {(p.name, n) for p in sorgenti for n in mappa().squadre if n in p.read_text(encoding="utf-8")}
+    assert trovati == set()
+
+
 def test_senza_intestazione_l_api_resta_con_i_nomi_interni(con_s13):
     st, dati = _chiama("GET", "/api/partite", stagione=12)
     assert st == 200 and _contiene(dati, {"Snow Kids", "Gyras"}) and not _contiene(dati, {"Nivalis", "Gyrex"})
