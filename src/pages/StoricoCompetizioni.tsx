@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { comp as nomeComp, et, testo } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -6,7 +7,7 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 const COMP_IMG: Partial<Record<CompKey, string>> = {
   "galactic league": "/galactic-league.png",
   "galactic cup": "/galactic-cup.png",
-  "Kings League": "/kings-league.png",
+  // "Kings League": nessun logo (kings-league.png resta nel repo, non si mostra): al suo posto il nome scritto.
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
@@ -35,7 +36,7 @@ const COMPETIZIONI: Array<{
   { key: "cup",                    slug: "cup",            label: "Cup of 8 / Cup of 10",   icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300", cardBg: "bg-indigo-950/30", border: "border-indigo-700/40" },
   { key: "galactic league",        slug: "league",         label: "Galactic League",        icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300",     cardBg: "bg-sky-950/30",     border: "border-sky-700/40"     },
   { key: "galactic cup",           slug: "galactic-cup",   label: "Galactic Cup",           icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300",   cardBg: "bg-amber-950/30",   border: "border-amber-700/40"   },
-  { key: "Kings League",           slug: "kings-league",   label: "Galactic Kings League",  icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300",  cardBg: "bg-purple-950/30",  border: "border-purple-700/40"  },
+  { key: "Kings League",           slug: "kings-league",   label: et("Galactic Kings League"), icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300",  cardBg: "bg-purple-950/30",  border: "border-purple-700/40"  },
   { key: "galactic champions cup", slug: "champions-cup",  label: "Galactic Champions Cup", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300", cardBg: "bg-emerald-950/30", border: "border-emerald-700/40" },
   { key: "galactic silver cup",    slug: "silver-cup",     label: "Galactic Silver Cup",    icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200",    cardBg: "bg-zinc-800/30",    border: "border-zinc-500/40"    },
   { key: "intergalactic supercup", slug: "supercup",       label: "Intergalactic SuperCup", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300",    cardBg: "bg-pink-950/30",    border: "border-pink-700/40"    },
@@ -111,7 +112,7 @@ export default function StoricoCompetizioni() {
               className="h-12 w-12 object-contain"
             />
           ) : (
-            meta.icon
+            <span className="text-base font-bold">{nomeComp(meta.key)}</span>
           )}
         </div>
         <div>
@@ -241,7 +242,7 @@ function TeamWithRole({
         )}
       </div>
       {ruolo && (
-        <div className="text-[10px] text-slate-500 italic mt-0.5">{ruolo}</div>
+        <div className="text-[10px] text-slate-500 italic mt-0.5">{testo(ruolo)}</div>
       )}
     </div>
   );
@@ -434,7 +435,7 @@ function SuperCupStats({ rows }: { rows: StoricoGenericoRow[] }) {
                   key={c.key}
                   className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30 transition-colors"
                 >
-                  <td className="py-3 px-4 text-slate-200">{labelFor(c)}</td>
+                  <td className="py-3 px-4 text-slate-200">{testo(labelFor(c))}</td>
                   <td className="text-right py-3 px-4 font-mono font-bold text-amber-300">
                     {c.vittorie || <span className="text-slate-600">—</span>}
                   </td>

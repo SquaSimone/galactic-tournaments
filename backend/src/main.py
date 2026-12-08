@@ -2,6 +2,7 @@
 FastAPI entry point.
 """
 import copy
+import json
 import math
 import random
 import re
@@ -12,11 +13,12 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from src import estrattore, sorteggio, validazione_risultati
+from src.nomi_pubblici import mappa as _mappa_nomi_pubblici
 from src.db import (
     leggi_partite,
     salva_partite,
@@ -190,6 +192,57 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ── Nomi pubblici (solo presentazione) ────────────────────────────────────────
+# L'interfaccia manda `X-Nomi: pubblici` a ogni richiesta: le risposte JSON le
+# arrivano con il nome pubblico delle squadre (src/nomi-pubblici.json), in
+# valori e chiavi. Il DB e tutto il resto lavorano con i nomi interni: la
+# traduzione avviene qui, dopo l'endpoint. Mai sui backup (/api/export/*), che si
+# reimportano. Nei pochi punti in cui l'interfaccia rimanda un nome di squadra
+# (drill-down e testa a testa) l'endpoint lo riporta al nome interno. Le
+# competizioni l'interfaccia le traduce da sé, solo a schermo: le loro chiavi
+# ("Kings League") restano interne anche nel frontend.
+INTESTAZIONE_NOMI = "x-nomi"
+ESCLUSI_DAI_NOMI_PUBBLICI = ("/api/export/", "/api/nomi-pubblici")
+
+
+def _squadre_pubbliche(x):
+    nomi = _mappa_nomi_pubblici()
+    if not nomi.squadre:
+        return x
+    trova = re.compile(r"(?<!\w)(" + "|".join(re.escape(k) for k in sorted(nomi.squadre, key=len, reverse=True)) + r")(?!\w)")
+
+    def tr(v):
+        if isinstance(v, str):
+            return trova.sub(lambda m: nomi.squadre[m.group(1)], v)
+        if isinstance(v, dict):
+            return {tr(k): tr(w) for k, w in v.items()}
+        if isinstance(v, list):
+            return [tr(w) for w in v]
+        return v
+    return tr(x)
+
+
+@app.middleware("http")
+async def _nomi_pubblici_in_uscita(request, call_next):
+    risposta = await call_next(request)
+    if (request.headers.get(INTESTAZIONE_NOMI) != "pubblici"
+            or request.url.path.startswith(ESCLUSI_DAI_NOMI_PUBBLICI)
+            or not risposta.headers.get("content-type", "").startswith("application/json")):
+        return risposta
+    corpo = b"".join([pezzo async for pezzo in risposta.body_iterator])
+    testo = json.dumps(_squadre_pubbliche(json.loads(corpo)), ensure_ascii=False, allow_nan=False,
+                       separators=(",", ":"))
+    intestazioni = {k: v for k, v in risposta.headers.items() if k.lower() != "content-length"}
+    return Response(content=testo.encode("utf-8"), status_code=risposta.status_code, headers=intestazioni,
+                    media_type="application/json")
+
+
+@app.get("/api/nomi-pubblici")
+def get_nomi_pubblici():
+    """La mappa dei nomi pubblici, per l'interfaccia (sola lettura)."""
+    return _mappa_nomi_pubblici().come_dict()
 
 
 @app.get("/api/health")
@@ -3343,6 +3396,7 @@ def get_cumulato_squadra(nome: str):
     Drill-down di una squadra: per ogni stagione caricata restituisce
     V/P/S, punteggio ranking, posizione ranking, numero di titoli vinti.
     """
+    nome = _mappa_nomi_pubblici().squadra_interna(nome)    # l'interfaccia mostra (e rimanda) il nome pubblico
     if nome not in estrattore.SQUADRE_CANONICHE:
         raise HTTPException(404, f"Squadra '{nome}' non riconosciuta")
 
@@ -3801,6 +3855,8 @@ def get_h2h(squadra: str, avversaria: str):
     Ritorna ogni partita con stagione, competizione, giornata, casa/trasferta,
     risultato e campo (Casa/Trasferta/Neutro).
     """
+    nomi = _mappa_nomi_pubblici()                            # l'interfaccia mostra (e rimanda) il nome pubblico
+    squadra, avversaria = nomi.squadra_interna(squadra), nomi.squadra_interna(avversaria)
     if squadra == avversaria:
         raise HTTPException(400, "Le due squadre devono essere diverse")
     if squadra not in estrattore.SQUADRE_CANONICHE:

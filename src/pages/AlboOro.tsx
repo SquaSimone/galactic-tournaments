@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { comp, et } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -24,7 +25,7 @@ type CompKey =
 const COMP_IMG: Partial<Record<CompKey, string>> = {
   "galactic league": "/galactic-league.png",
   "galactic cup": "/galactic-cup.png",
-  "Kings League": "/kings-league.png",
+  // "Kings League": nessun logo (kings-league.png resta nel repo, non si mostra): al suo posto il nome scritto.
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
@@ -41,7 +42,7 @@ const COMPETIZIONI: Array<{
 }> = [
   { key: "galactic league",        label: "Galactic League",        sigla: "GL",  icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300" },
   { key: "galactic cup",           label: "Galactic Cup",           sigla: "GC",  icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300" },
-  { key: "Kings League",           label: "Galactic Kings League",  sigla: "GKL", icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300" },
+  { key: "Kings League",           label: et("Galactic Kings League"), sigla: et("GKL"), icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300" },
   { key: "galactic champions cup", label: "Galactic Champions Cup", sigla: "GCC", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300" },
   { key: "galactic silver cup",    label: "Galactic Silver Cup",    sigla: "SIL", icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200" },
   { key: "intergalactic supercup", label: "Intergalactic SuperCup", sigla: "ISC", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300" },
@@ -127,7 +128,7 @@ export default function AlboOro() {
                         className="h-7 w-7 mx-auto object-contain"
                       />
                     ) : (
-                      <div className="text-xl">{c.icon}</div>
+                      <div className="text-[10px] font-bold leading-tight text-purple-200">{comp(c.key)}</div>
                     )}
                     <div className={"text-[10px] mt-0.5 " + c.accent}>{c.sigla}</div>
                   </th>
@@ -185,9 +186,7 @@ export default function AlboOro() {
           <span key={c.key} className="inline-flex items-center gap-1">
             {c.img ? (
               <img src={c.img} alt="" className="inline h-4 w-4 object-contain" />
-            ) : (
-              <span>{c.icon}</span>
-            )}
+            ) : null}
             {c.label}
           </span>
         ))}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { et, testo } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -45,7 +46,7 @@ type CompKey =
 const COMPETIZIONI: { key: CompKey; label: string; statoUrl: string; roundUrl: string }[] = [
   { key: "galactic league", label: "🛰️ Galactic League", statoUrl: "league-stato", roundUrl: "league-knockout" },
   { key: "galactic cup", label: "🏆 Galactic Cup", statoUrl: "cup-stato", roundUrl: "cup-round" },
-  { key: "Kings League", label: "👑 Galactic Kings League", statoUrl: "kings-stato", roundUrl: "kings-round" },
+  { key: "Kings League", label: "👑 " + et("Galactic Kings League"), statoUrl: "kings-stato", roundUrl: "kings-round" },
   { key: "galactic champions cup", label: "⭐ Galactic Champions Cup", statoUrl: "champions-stato", roundUrl: "champions-round" },
   { key: "galactic silver cup", label: "🌙 Galactic Silver Cup", statoUrl: "silver-stato", roundUrl: "silver-round" },
   { key: "intergalactic supercup", label: "🚀 Intergalactic SuperCup", statoUrl: "supercup-stato", roundUrl: "supercup-round" },
@@ -250,7 +251,7 @@ export default function GeneraStagione() {
       }
       if (d.da_rivedere && d.da_rivedere.length > 0) {
         const turni = d.da_rivedere
-          .map((t: TurnoDaRivedere) => `${t.competizione} · ${t.giornate.join(", ")}`)
+          .map((t: TurnoDaRivedere) => `${testo(t.competizione)} · ${t.giornate.join(", ")}`)
           .join("; ");
         msg += ` ⚠️ Cambia chi passa il turno in: ${turni}. Rigenera quei turni dalla pagina della coppa.`;
       }
@@ -434,12 +435,12 @@ export default function GeneraStagione() {
 
       {genMsg && (
         <div className="rounded-lg bg-emerald-950/40 border border-emerald-700/40 text-emerald-300 px-4 py-3 mb-6 text-sm">
-          {genMsg}
+          {testo(genMsg)}
         </div>
       )}
       {error && (
         <div className="rounded-lg bg-red-950/40 border border-red-700/40 text-red-300 px-4 py-3 mb-6 text-sm">
-          {error}
+          {testo(error)}
         </div>
       )}
 
@@ -498,7 +499,7 @@ export default function GeneraStagione() {
             }}
           />
         </label>
-        {backupMsg && <span className="text-sm text-emerald-300">{backupMsg}</span>}
+        {backupMsg && <span className="text-sm text-emerald-300">{testo(backupMsg)}</span>}
         <span className="text-xs text-slate-500 basis-full">
           "Importa" sostituisce le partite delle stagioni presenti nel file. Utile come backup e per
           spostare i dati su un altro PC senza il database.
@@ -519,7 +520,7 @@ export default function GeneraStagione() {
               {compMeta.label} — Stagione {stagione}
             </h2>
             <div className="flex items-center gap-3">
-              {saveMsg && <span className="text-sm text-emerald-300">{saveMsg}</span>}
+              {saveMsg && <span className="text-sm text-emerald-300">{testo(saveMsg)}</span>}
               <button
                 onClick={salvaRisultati}
                 disabled={saving || nModificati === 0}

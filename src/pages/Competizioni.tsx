@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { comp as nomeComp, et } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -69,7 +70,7 @@ const COMP_ORDER: string[] = [
 const COMP_LABEL: Record<string, string> = {
   "galactic league": "Galactic League",
   "galactic cup": "Galactic Cup",
-  "Kings League": "Galactic Kings League",
+  "Kings League": et("Galactic Kings League"),
   "galactic champions cup": "Galactic Champions Cup",
   "galactic silver cup": "Galactic Silver Cup",
   "intergalactic supercup": "Intergalactic SuperCup",
@@ -189,7 +190,7 @@ const ACCENT: Record<
 const COMP_IMG: Record<string, string> = {
   "galactic league": "/galactic-league.png",
   "galactic cup": "/galactic-cup.png",
-  "Kings League": "/kings-league.png",
+  // "Kings League": nessun logo (kings-league.png resta nel repo, non si mostra): al suo posto il nome scritto.
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
@@ -226,8 +227,8 @@ const CARDS_BASE: Array<{
   },
   {
     key: "Kings League",
-    label: "Galactic Kings League",
-    sigla: "GKL",
+    label: et("Galactic Kings League"),
+    sigla: et("GKL"),
     descrizione: "Leghe A, B, C con gironi e fase finale",
     accent: "purple",
     icon: "👑",
@@ -578,7 +579,7 @@ export default function Competizioni() {
                         className="h-14 w-14 object-contain"
                       />
                     ) : (
-                      c.icon
+                      <span className="text-[11px] font-bold leading-tight text-center">{nomeComp(c.key)}</span>
                     )}
                   </div>
                   <span
@@ -703,7 +704,7 @@ export default function Competizioni() {
                       <th className="text-left py-3 px-4">Squadra</th>
                       <th className="text-right py-3 px-3 hidden md:table-cell">GL</th>
                       <th className="text-right py-3 px-3 hidden md:table-cell">GC</th>
-                      <th className="text-right py-3 px-3 hidden md:table-cell">KL</th>
+                      <th className="text-right py-3 px-3 hidden md:table-cell">{et("KL")}</th>
                       <th className="text-right py-3 px-3 hidden md:table-cell">CC</th>
                       <th className="text-right py-3 px-3 hidden md:table-cell">SC</th>
                       {conSilver && (
@@ -862,7 +863,7 @@ export default function Competizioni() {
           {/* Legenda */}
           {rankingType === "stagionale" ? (
             <p className="text-xs text-slate-500 mt-3 hidden md:block">
-              GL = Galactic League · GC = Galactic Cup · KL = Kings League · CC = Galactic Champions Cup · SC = SuperCup
+              GL = Galactic League · GC = Galactic Cup · {et("KL")} = {nomeComp("Kings League")} · CC = Galactic Champions Cup · SC = SuperCup
               {conSilver && " · SIL = Galactic Silver Cup"}
             </p>
           ) : (
@@ -938,7 +939,7 @@ function RankingInfoModal({ onClose }: { onClose: () => void }) {
 
             {/* Kings League — due rami */}
             <div className="mb-5 rounded-lg bg-slate-800/40 border border-slate-700 p-4">
-              <h5 className="font-bold text-purple-300 mb-2">K.L (Galactic Kings League)</h5>
+              <h5 className="font-bold text-purple-300 mb-2">{et("KL")} ({et("Galactic Kings League")})</h5>
 
               <div className="text-xs space-y-1 text-slate-300 font-mono mb-3">
                 <div>Vittoria: 1 punto · Pareggio: 0.5 punti</div>

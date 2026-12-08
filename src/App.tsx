@@ -6,6 +6,7 @@ import Cumulate from "./pages/Cumulate";
 import StoricoCompetizioni from "./pages/StoricoCompetizioni";
 import AlboOro from "./pages/AlboOro";
 import Pannello from "./pages/Pannello";
+import { progetto } from "./nomi";
 
 type TabKey = "import" | "genera" | "competizioni" | "cumulate" | "storico" | "albo-oro" | "pannello";
 
@@ -33,7 +34,7 @@ function App() {
       <nav className="border-b border-white/10 backdrop-blur-sm bg-black/20 sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-6 flex items-center justify-between">
           <span className="text-sm font-semibold text-cyan-300 tracking-wider py-3">
-            ⚡ GALACTIC TOURNAMENTS
+            ⚡ {progetto().toUpperCase()}
           </span>
           <div className="flex gap-1">
             {TABS.map((t) => (
