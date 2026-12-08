@@ -21,8 +21,16 @@ riprodurre i report ufficiali servono quindi:
 | | |
 |---|---|
 | Codice | commit `b8561cb` (ultimo commit prima dell'ordine canonico) |
-| Dump | `db-backup/galactic_tournaments-2026-12-07-riproduzione-report-s13-s15.dump` (`pg_dump -Fc`, 21.585.381 byte) |
+| Dump | `galactic_tournaments-2026-12-07-riproduzione-report-s13-s15.dump` (`pg_dump -Fc`, 21.585.381 byte) |
 | SHA-256 del dump | `4a4a19238dc6fe503f2fa8aeda94e7a5ef7fc431ec67de8feddff41fa121ca40` |
+
+**Il dump non è nel repository.** Sta nella cartella `db-backup/` che si trova
+accanto al repository, nella cartella superiore, non dentro. Chi ha solo il
+repository non può riprodurre i report ufficiali: serve una copia di quel
+file. Prima di usarla, verifica che nome, dimensione e SHA-256 siano quelli
+della tabella (`sha256sum <file>`). Un dump con un altro SHA-256 non è lo
+stesso, anche se contiene le stesse partite, perché l'ordine fisico delle righe
+fa parte dei dati.
 
 Il dump resta in `db-backup/` e non va cancellato. Dopo il ripristino, l'ordine
 fisico delle partite di S13–S15 è identico a quello del DB vero al 07/12/2026
