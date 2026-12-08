@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { comp, et } from "../nomi";
+import { et } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -25,7 +25,7 @@ type CompKey =
 const COMP_IMG: Partial<Record<CompKey, string>> = {
   "galactic league": "/galactic-league.png",
   "galactic cup": "/galactic-cup.png",
-  // "Kings League": nessun logo (kings-league.png resta nel repo, non si mostra): al suo posto il nome scritto.
+  "Kings League": "/kings-league.png",
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
@@ -128,7 +128,7 @@ export default function AlboOro() {
                         className="h-7 w-7 mx-auto object-contain"
                       />
                     ) : (
-                      <div className="text-[10px] font-bold leading-tight text-purple-200">{comp(c.key)}</div>
+                      <div className="text-xl">{c.icon}</div>
                     )}
                     <div className={"text-[10px] mt-0.5 " + c.accent}>{c.sigla}</div>
                   </th>
@@ -186,7 +186,9 @@ export default function AlboOro() {
           <span key={c.key} className="inline-flex items-center gap-1">
             {c.img ? (
               <img src={c.img} alt="" className="inline h-4 w-4 object-contain" />
-            ) : null}
+            ) : (
+              <span>{c.icon}</span>
+            )}
             {c.label}
           </span>
         ))}

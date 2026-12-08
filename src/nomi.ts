@@ -46,8 +46,6 @@ export const testo = (s: string | null | undefined): string => {
 /** Nome del progetto. */
 export const progetto = (nome = "Galactic Tournaments"): string => mappa.progetto[nome] ?? nome;
 
-/** Competizioni senza logo da mostrare: al posto del logo si scrive il nome. */
-export const SENZA_LOGO = new Set<string>(["Kings League"]);
 
 /** Aggiunge `X-Nomi: pubblici` a ogni richiesta al backend. */
 function installaIntestazione() {

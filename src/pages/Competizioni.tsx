@@ -190,7 +190,7 @@ const ACCENT: Record<
 const COMP_IMG: Record<string, string> = {
   "galactic league": "/galactic-league.png",
   "galactic cup": "/galactic-cup.png",
-  // "Kings League": nessun logo (kings-league.png resta nel repo, non si mostra): al suo posto il nome scritto.
+  "Kings League": "/kings-league.png",
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
@@ -579,7 +579,7 @@ export default function Competizioni() {
                         className="h-14 w-14 object-contain"
                       />
                     ) : (
-                      <span className="text-[11px] font-bold leading-tight text-center">{nomeComp(c.key)}</span>
+                      c.icon
                     )}
                   </div>
                   <span

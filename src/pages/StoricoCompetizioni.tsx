@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { comp as nomeComp, et, testo } from "../nomi";
+import { et, testo } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -7,7 +7,7 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 const COMP_IMG: Partial<Record<CompKey, string>> = {
   "galactic league": "/galactic-league.png",
   "galactic cup": "/galactic-cup.png",
-  // "Kings League": nessun logo (kings-league.png resta nel repo, non si mostra): al suo posto il nome scritto.
+  "Kings League": "/kings-league.png",
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
@@ -112,7 +112,7 @@ export default function StoricoCompetizioni() {
               className="h-12 w-12 object-contain"
             />
           ) : (
-            <span className="text-base font-bold">{nomeComp(meta.key)}</span>
+            meta.icon
           )}
         </div>
         <div>

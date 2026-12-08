@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { comp as nomeComp, et } from "../nomi";
+import { et } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -40,7 +40,7 @@ type StagioneRow = {
 const COMP_IMG = {
   "galactic league": "/galactic-league.png",
   "galactic cup": "/galactic-cup.png",
-  // "Kings League": nessun logo (kings-league.png resta nel repo, non si mostra): al suo posto il nome scritto.
+  "Kings League": "/kings-league.png",
   "galactic champions cup": "/galactic-champions-cup.png",
   "intergalactic supercup": "/intergalactic-super-cup.png",
   "cup": "/cup-of-10.png",
@@ -57,7 +57,7 @@ const COMPETIZIONI: Array<{
 }> = [
   { key: "galactic league",        sigla: "GL",  label: "Galactic League",        icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300" },
   { key: "galactic cup",           sigla: "GC",  label: "Galactic Cup",           icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300" },
-  { key: "Kings League",           sigla: et("GKL"), label: et("Galactic Kings League"),  icon: "👑", img: undefined /* nessun logo: si scrive il nome */, accent: "text-purple-300" },
+  { key: "Kings League",           sigla: et("GKL"), label: et("Galactic Kings League"),  icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300" },
   { key: "galactic champions cup", sigla: "GCC", label: "Galactic Champions Cup", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300" },
   { key: "intergalactic supercup", sigla: "ISC", label: "Intergalactic SuperCup", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300" },
   { key: "galactic silver cup",    sigla: "SIL", label: "Galactic Silver Cup",    icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200" },
@@ -288,7 +288,7 @@ export default function Cumulate() {
                         className="h-6 w-6 mx-auto object-contain"
                       />
                     ) : (
-                      <div className="text-[10px] font-bold leading-tight text-purple-200">{nomeComp(c.key)}</div>
+                      <div className="text-lg leading-none">{c.icon}</div>
                     )}
                     <div className={"text-[10px] mt-0.5 " + c.accent}>{c.sigla}</div>
                   </th>
@@ -424,7 +424,9 @@ export default function Cumulate() {
           <span key={c.key} className="inline-flex items-center gap-1">
             {c.img ? (
               <img src={c.img} alt="" className="inline h-4 w-4 object-contain" />
-            ) : null}
+            ) : (
+              <span>{c.icon}</span>
+            )}
             {c.label}
           </span>
         ))}
@@ -442,7 +444,7 @@ function StarPointsInfoModal({ onClose }: { onClose: () => void }) {
     { label: "Galactic League",        pts: 5.00, accent: "text-sky-300",     icon: "🛰️", img: COMP_IMG["galactic league"] },
     { label: "Galactic Champions Cup", pts: 3.75, accent: "text-emerald-300", icon: "⭐", img: COMP_IMG["galactic champions cup"] },
     { label: "Galactic Cup",           pts: 2.50, accent: "text-amber-300",   icon: "🏆", img: COMP_IMG["galactic cup"] },
-    { label: et("Galactic Kings League"), pts: 2.00, accent: "text-purple-300",  icon: "👑", img: undefined /* nessun logo: si scrive il nome */ },
+    { label: et("Galactic Kings League"), pts: 2.00, accent: "text-purple-300",  icon: "👑", img: COMP_IMG["Kings League"] },
     { label: "Cup of 8 / 10",          pts: 1.25, accent: "text-indigo-300",  icon: "🔟", img: COMP_IMG["cup"] },
     { label: "Intergalactic SuperCup", pts: 0.75, accent: "text-pink-300",    icon: "🚀", img: COMP_IMG["intergalactic supercup"] },
     { label: "Galactic Silver Cup (dalla stagione 15)", pts: 0.50, accent: "text-zinc-200", icon: "🌙", img: COMP_IMG["galactic silver cup"] },
@@ -490,7 +492,9 @@ function StarPointsInfoModal({ onClose }: { onClose: () => void }) {
                         alt=""
                         className="inline h-4 w-4 mr-2 object-contain align-text-bottom"
                       />
-                    ) : null}
+                    ) : (
+                      <span className="mr-2">{t.icon}</span>
+                    )}
                     <span className={t.accent}>{t.label}</span>
                   </td>
                   <td className="py-2 text-right font-mono font-bold text-amber-300">
