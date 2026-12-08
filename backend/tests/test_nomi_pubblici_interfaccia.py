@@ -164,6 +164,22 @@ def test_il_frontend_non_cerca_niente_per_nome_di_squadra():
     assert trovati == set()
 
 
+def test_messaggi_di_errore_con_il_nome_pubblico_della_competizione(mondo):
+    """Gli errori sono solo testo da mostrare: con lo strato anche "Kings League"
+    diventa il nome pubblico, in qualunque pagina li mostri. Senza lo strato il
+    messaggio resta quello interno; il resto della risposta non cambia."""
+    corpo = {"stagione": 12}
+    st, interno = _chiama("POST", "/api/genera/kings-round", corpo)
+    st2, pubblico = _chiama("POST", "/api/genera/kings-round", corpo, intestazioni=PUBBLICI)
+    assert st == st2 == 409
+    assert "Kings League" in interno["detail"] and "Ascension League" not in interno["detail"]
+    assert pubblico["detail"] == interno["detail"].replace("Kings League", "Ascension League")
+    # nel testo: etichetta lunga prima del nome, sigle mai, sempre per parola intera
+    assert main._competizioni_pubbliche(
+        {"messaggio": "Galactic Kings League: Kings League Final Four, KL, Kings Leaguex", "n": [1]}
+    ) == {"messaggio": "Galactic Ascension League: Ascension League Final Four, KL, Kings Leaguex", "n": [1]}
+
+
 def test_senza_intestazione_l_api_resta_con_i_nomi_interni(con_s13):
     st, dati = _chiama("GET", "/api/partite", stagione=12)
     assert st == 200 and _contiene(dati, {"Snow Kids", "Gyras"}) and not _contiene(dati, {"Nivalis", "Gyrex"})

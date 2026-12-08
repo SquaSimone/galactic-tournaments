@@ -202,7 +202,9 @@ app.add_middleware(
 # reimportano. Nei pochi punti in cui l'interfaccia rimanda un nome di squadra
 # (drill-down e testa a testa) l'endpoint lo riporta al nome interno. Le
 # competizioni l'interfaccia le traduce da sé, solo a schermo: le loro chiavi
-# ("Kings League") restano interne anche nel frontend.
+# ("Kings League") restano interne anche nel frontend. Fanno eccezione i messaggi
+# di errore (`detail` con stato >= 400): sono solo testo, e lì si traducono anche
+# le competizioni, così ogni pagina li mostra già con il nome pubblico.
 INTESTAZIONE_NOMI = "x-nomi"
 ESCLUSI_DAI_NOMI_PUBBLICI = ("/api/export/", "/api/nomi-pubblici")
 
@@ -224,6 +226,30 @@ def _squadre_pubbliche(x):
     return tr(x)
 
 
+def _competizioni_pubbliche(x):
+    """Nomi di competizione nei messaggi di errore ("Serve la Kings League completa
+    ..."): solo testo da mostrare, quindi si traducono anche le competizioni,
+    come fa `testo()` nell'interfaccia. Prima le etichette lunghe ("Galactic
+    Kings League"), poi i nomi; le sigle mai dentro un testo. Sempre per parola
+    intera."""
+    nomi = _mappa_nomi_pubblici()
+    voci = {**nomi.competizioni, **nomi.etichette_interfaccia}
+    voci = {k: v for k, v in voci.items() if len(k) > 3}
+    if not voci:
+        return x
+    trova = re.compile(r"(?<!\w)(" + "|".join(re.escape(k) for k in sorted(voci, key=len, reverse=True)) + r")(?!\w)")
+
+    def tr(v):
+        if isinstance(v, str):
+            return trova.sub(lambda m: voci[m.group(1)], v)
+        if isinstance(v, dict):
+            return {k: tr(w) for k, w in v.items()}
+        if isinstance(v, list):
+            return [tr(w) for w in v]
+        return v
+    return tr(x)
+
+
 @app.middleware("http")
 async def _nomi_pubblici_in_uscita(request, call_next):
     risposta = await call_next(request)
@@ -232,7 +258,10 @@ async def _nomi_pubblici_in_uscita(request, call_next):
             or not risposta.headers.get("content-type", "").startswith("application/json")):
         return risposta
     corpo = b"".join([pezzo async for pezzo in risposta.body_iterator])
-    testo = json.dumps(_squadre_pubbliche(json.loads(corpo)), ensure_ascii=False, allow_nan=False,
+    dati = _squadre_pubbliche(json.loads(corpo))
+    if risposta.status_code >= 400 and isinstance(dati, dict) and "detail" in dati:
+        dati["detail"] = _competizioni_pubbliche(dati["detail"])       # errori: solo testo da mostrare
+    testo = json.dumps(dati, ensure_ascii=False, allow_nan=False,
                        separators=(",", ":"))
     intestazioni = {k: v for k, v in risposta.headers.items() if k.lower() != "content-length"}
     return Response(content=testo.encode("utf-8"), status_code=risposta.status_code, headers=intestazioni,
@@ -1449,7 +1478,7 @@ def _kings_cum_pos(stagione: int) -> dict:
 def _genera_kings_finali1(stagione: int, df, rng) -> list:
     cl = estrattore.costruisci_classifica_kings_league(df)
     if cl is None or len(cl) == 0:
-        raise HTTPException(409, "Classifica dei gironi Kings mancante.")
+        raise HTTPException(409, "Classifica dei gironi della Kings League mancante.")
     recs = cl.to_dict("records")
     cum_pos = _kings_cum_pos(stagione)
 
@@ -1458,7 +1487,7 @@ def _genera_kings_finali1(stagione: int, df, rng) -> list:
     b_thirds = _kings_sorted_pos(recs, "Lega B", 3, cum_pos)  # migliore in testa
     c_seconds = _kings_pos(recs, "Lega C", 2)
     if len(a_firsts) != 4 or len(a_thirds) != 4 or len(b_thirds) != 3 or len(c_seconds) != 2:
-        raise HTTPException(409, "Classifica dei gironi Kings incompleta.")
+        raise HTTPException(409, "Classifica dei gironi della Kings League incompleta.")
 
     rows = []
     for o, (h, a) in enumerate(_pair_random(a_firsts, rng)):
