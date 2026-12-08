@@ -3,6 +3,10 @@ Export dei dati dei grafici del paper (sola lettura).
 
     python -m src.simulazione.export_grafici --stima 5 --uscita ../export/grafici-paper
 
+Per il paper i nomi delle squadre sono quelli pubblici (`src/nomi-pubblici.json`,
+strato di sola presentazione): si traducono solo al momento di scrivere i CSV,
+dopo tutti i calcoli. `--nomi interni` scrive i nomi del DB.
+
 Scrive quattro CSV (intestazione, punto decimale, una riga per osservazione):
 
 - livello_gol.csv: per stagione, gol al 90' osservati, μ stimato con errore
@@ -36,6 +40,7 @@ import src.db as db
 from src.simulazione.congiunta import NESSUNO, Contesto
 from src.simulazione.dati import carica_partite, rotazione_formazioni
 from src.simulazione.persistenza import distribuzione_corrente, stima_da_record
+from src.nomi_pubblici import mappa as mappa_nomi_pubblici
 from src.squadre import RegistroSquadre
 
 Y = 40
@@ -195,12 +200,23 @@ def calcola(stima_id: int, fino_a: int | None = None, champions: bool = True, sq
             "stagioni_giornate_champions": stagioni_ok}
 
 
-def esporta(stima_id: int, uscita: Path) -> dict:
+def _con_nomi_pubblici(intest: list, righe: list) -> list:
+    """Le righe con il nome pubblico nelle colonne `squadra`. Solo in uscita:
+    `calcola` lavora sempre con i nomi interni."""
+    m = mappa_nomi_pubblici()
+    col = [i for i, h in enumerate(intest) if h == "squadra"]
+    return [[m.squadra(v) if i in col else v for i, v in enumerate(r)] for r in righe]
+
+
+def esporta(stima_id: int, uscita: Path, nomi: str = "pubblici") -> dict:
+    if nomi not in ("pubblici", "interni"):
+        raise ValueError(f"nomi: {nomi!r} (pubblici o interni)")
     uscita = Path(uscita)
     uscita.mkdir(parents=True, exist_ok=True)
     c = calcola(stima_id)
-    conteggi = {nome: _scrivi(uscita, nome, intest, righe) for nome, (intest, righe) in c["tabelle"].items()}
-    return {"stima_id": c["stima_id"], "righe": conteggi, "partite_lette": c["partite_lette"],
+    conteggi = {nome: _scrivi(uscita, nome, intest, _con_nomi_pubblici(intest, righe) if nomi == "pubblici" else righe)
+                for nome, (intest, righe) in c["tabelle"].items()}
+    return {"stima_id": c["stima_id"], "nomi": nomi, "righe": conteggi, "partite_lette": c["partite_lette"],
             "partite_90_noto": c["partite_90_noto"], "stagioni_giornate_champions": c["stagioni_giornate_champions"]}
 
 
@@ -208,8 +224,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stima", type=int, required=True, help="id della stima (anche archiviata)")
     ap.add_argument("--uscita", type=Path, required=True, help="cartella dei CSV (fuori da git)")
+    ap.add_argument("--nomi", choices=("pubblici", "interni"), default="pubblici",
+                    help="nomi delle squadre nei CSV (predefinito: pubblici, per il paper)")
     a = ap.parse_args(argv)
-    print(json.dumps(esporta(a.stima, a.uscita), indent=1))
+    print(json.dumps(esporta(a.stima, a.uscita, a.nomi), indent=1))
 
 
 if __name__ == "__main__":
