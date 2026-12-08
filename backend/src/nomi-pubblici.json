@@ -1,0 +1,22 @@
+{
+  "_nota": "Solo presentazione: nome interno -> nome pubblico. Le chiavi sono i nomi interni esattamente come nel DB. Mai usato da stima, impronta, congelamento, valutazione, sotto test, persistenza, backup /api/export/* ed estrattore degli Excel. Nel DB, negli Excel, nei protocolli e nei report restano i nomi interni.",
+  "progetto": {
+    "Galactic Tournaments": "Nova League"
+  },
+  "squadre": {
+    "Snow Kids": "Nivalis",
+    "Wambas": "Wandara",
+    "Tecnodroid": "Mekanoid",
+    "Akillians": "Akyra",
+    "Gyras": "Gyrex",
+    "Team Paradisia": "Team Empyrea"
+  },
+  "competizioni": {
+    "Kings League": "Ascension League"
+  },
+  "etichette_interfaccia": {
+    "Galactic Kings League": "Galactic Ascension League",
+    "GKL": "GAL",
+    "KL": "AL"
+  }
+}
