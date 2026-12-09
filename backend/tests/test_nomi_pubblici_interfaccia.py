@@ -158,7 +158,7 @@ def test_il_frontend_non_cerca_niente_per_nome_di_squadra():
     le 6 squadre rinominate si comportano come le altre 30."""
     from pathlib import Path
     src = Path(__file__).resolve().parents[2] / "src"
-    sorgenti = [p for p in src.rglob("*") if p.suffix in (".ts", ".tsx", ".css", ".json", ".html")]
+    sorgenti = [p for p in src.rglob("*") if p.suffix in (".ts", ".tsx", ".mjs", ".css", ".json", ".html")]
     sorgenti.append(src.parent / "index.html")
     assert len(sorgenti) > 1
     interni = set(mappa().squadre) | set(mappa().progetto)          # anche il nome interno del progetto
