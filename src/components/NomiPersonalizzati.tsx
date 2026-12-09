@@ -2,6 +2,7 @@
 // Il pop-up parte dai nomi pubblici e mostra solo quelli: i nomi interni non
 // arrivano mai al browser. Le scelte restano nel browser (localStorage).
 import { useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { applicaNomi, catalogoNomi, statoNomi } from "../nomi";
 import { LUNGHEZZA_MASSIMA, controlla, esporta, importa, type Scelte } from "../nomiPersonalizzati";
 
@@ -116,15 +117,17 @@ function PopupNomi({ onClose }: { onClose: () => void }) {
     );
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
+  // Il pop-up va in document.body: l'intestazione ha backdrop-blur, che per un
+  // elemento fixed al suo interno fa da riquadro al posto della finestra.
+  return createPortal(
+    <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
       <div
-        className="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl"
+        className="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Nomi personalizzati"
       >
-        <div className="border-b border-slate-700 px-6 py-4 flex items-center justify-between">
+        <div className="shrink-0 border-b border-slate-700 px-6 py-4 flex items-center justify-between">
           <div>
             <h3 className="text-xl font-bold text-cyan-300">Nomi personalizzati</h3>
             <p className="text-xs text-slate-400 mt-1">
@@ -135,7 +138,7 @@ function PopupNomi({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} className="text-slate-400 hover:text-white text-2xl leading-none" aria-label="Chiudi">×</button>
         </div>
 
-        <div className="overflow-y-auto px-6 py-4 grid md:grid-cols-2 gap-6 text-sm">
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 grid md:grid-cols-2 gap-6 text-sm">
           <section>
             <h4 className="font-bold text-slate-200 mb-2">Squadre</h4>
             <div className="space-y-1">{catalogo.squadre.map((s) => campo("squadre", s, s))}</div>
@@ -152,7 +155,7 @@ function PopupNomi({ onClose }: { onClose: () => void }) {
           </section>
         </div>
 
-        <div className="border-t border-slate-700 px-6 py-3 space-y-2">
+        <div className="shrink-0 border-t border-slate-700 px-6 py-3 space-y-2">
           {errori.length > 0 && (
             <ul className="text-xs text-rose-300 list-disc pl-5 max-h-24 overflow-y-auto">
               {errori.map((e) => <li key={e}>{e}</li>)}
@@ -187,6 +190,7 @@ function PopupNomi({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
