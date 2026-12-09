@@ -7,6 +7,7 @@ import StoricoCompetizioni from "./pages/StoricoCompetizioni";
 import AlboOro from "./pages/AlboOro";
 import Pannello from "./pages/Pannello";
 import { progetto } from "./nomi";
+import { InterruttoreNomi } from "./components/NomiPersonalizzati";
 
 type TabKey = "import" | "genera" | "competizioni" | "cumulate" | "storico" | "albo-oro" | "pannello";
 
@@ -36,6 +37,7 @@ function App() {
           <span className="text-sm font-semibold text-cyan-300 tracking-wider py-3">
             ⚡ {progetto().toUpperCase()}
           </span>
+          <InterruttoreNomi />
           <div className="flex gap-1">
             {TABS.map((t) => (
               <button
