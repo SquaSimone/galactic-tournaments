@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { et, testo } from "../nomi";
+import { comp, et, testo } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -44,13 +44,13 @@ type CompKey =
   | "cup of 10";
 
 const COMPETIZIONI: { key: CompKey; label: string; statoUrl: string; roundUrl: string }[] = [
-  { key: "galactic league", label: "🛰️ Galactic League", statoUrl: "league-stato", roundUrl: "league-knockout" },
-  { key: "galactic cup", label: "🏆 Galactic Cup", statoUrl: "cup-stato", roundUrl: "cup-round" },
+  { key: "galactic league", label: "🛰️ " + comp("Galactic League"), statoUrl: "league-stato", roundUrl: "league-knockout" },
+  { key: "galactic cup", label: "🏆 " + comp("Galactic Cup"), statoUrl: "cup-stato", roundUrl: "cup-round" },
   { key: "Kings League", label: "👑 " + et("Galactic Kings League"), statoUrl: "kings-stato", roundUrl: "kings-round" },
-  { key: "galactic champions cup", label: "⭐ Galactic Champions Cup", statoUrl: "champions-stato", roundUrl: "champions-round" },
-  { key: "galactic silver cup", label: "🌙 Galactic Silver Cup", statoUrl: "silver-stato", roundUrl: "silver-round" },
-  { key: "intergalactic supercup", label: "🚀 Intergalactic SuperCup", statoUrl: "supercup-stato", roundUrl: "supercup-round" },
-  { key: "cup of 10", label: "🔟 Cup of 10", statoUrl: "cup10-stato", roundUrl: "cup10-round" },
+  { key: "galactic champions cup", label: "⭐ " + comp("Galactic Champions Cup"), statoUrl: "champions-stato", roundUrl: "champions-round" },
+  { key: "galactic silver cup", label: "🌙 " + comp("Galactic Silver Cup"), statoUrl: "silver-stato", roundUrl: "silver-round" },
+  { key: "intergalactic supercup", label: "🚀 " + comp("Intergalactic SuperCup"), statoUrl: "supercup-stato", roundUrl: "supercup-round" },
+  { key: "cup of 10", label: "🔟 " + comp("Cup of 10"), statoUrl: "cup10-stato", roundUrl: "cup10-round" },
 ];
 
 /** Testo di un errore del backend: stringa, oppure {messaggio, errori[]}. */
@@ -130,8 +130,10 @@ export default function GeneraStagione() {
   const rigeneraTurno = async (t: TurnoDaRivedere) => {
     if (stagione === null) return;
     const ok = window.confirm(
-      `Rigenerare ${t.giornate.join(", ")}? Si cancellano questo turno e quelli dopo della ` +
+      testo(
+        `Rigenerare ${t.giornate.join(", ")}? Si cancellano questo turno e quelli dopo della ` +
         `competizione (e, se ne dipendono, SuperCup e Cup of 10); poi lo rigeneri con il pulsante del turno.`,
+      ),
     );
     if (!ok) return;
     setGenerating(true);
@@ -195,8 +197,10 @@ export default function GeneraStagione() {
     if (stagione === null) return;
     if (esiste || partite.length > 0) {
       const ok = window.confirm(
-        `La Stagione ${stagione} ha già partite di Galactic League. Rigenerare il girone ` +
+        testo(
+          `La Stagione ${stagione} ha già partite di Galactic League. Rigenerare il girone ` +
           `lo sostituisce e azzera i risultati inseriti. Procedere?`,
+        ),
       );
       if (!ok) return;
     }
@@ -419,10 +423,12 @@ export default function GeneraStagione() {
 
         {mostraProssimo && !stato!.prossimo_abilitato && (
           <span className="text-xs text-slate-400">
-            {stato!.prossimo_hint ??
-              (competizione === "galactic cup" && stato!.prev_disponibile === false
-                ? "Serve la Galactic League completa della stagione precedente."
-                : `Completa i risultati del turno precedente per generare ${stato!.prossimo_label}.`)}
+            {testo(
+              stato!.prossimo_hint ??
+                (competizione === "galactic cup" && stato!.prev_disponibile === false
+                  ? "Serve la Galactic League completa della stagione precedente."
+                  : `Completa i risultati del turno precedente per generare ${stato!.prossimo_label}.`),
+              )}
           </span>
         )}
 

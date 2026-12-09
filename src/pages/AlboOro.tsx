@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { et } from "../nomi";
+import { comp, et, testo } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -40,13 +40,13 @@ const COMPETIZIONI: Array<{
   img?: string;
   accent: string;
 }> = [
-  { key: "galactic league",        label: "Galactic League",        sigla: "GL",  icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300" },
-  { key: "galactic cup",           label: "Galactic Cup",           sigla: "GC",  icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300" },
+  { key: "galactic league",        label: comp("Galactic League"),        sigla: et("GL"),  icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300" },
+  { key: "galactic cup",           label: comp("Galactic Cup"),           sigla: et("GC"),  icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300" },
   { key: "Kings League",           label: et("Galactic Kings League"), sigla: et("GKL"), icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300" },
-  { key: "galactic champions cup", label: "Galactic Champions Cup", sigla: "GCC", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300" },
-  { key: "galactic silver cup",    label: "Galactic Silver Cup",    sigla: "SIL", icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200" },
-  { key: "intergalactic supercup", label: "Intergalactic SuperCup", sigla: "ISC", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300" },
-  { key: "cup",                    label: "Cup of 8 / 10",          sigla: "C8/10", icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300" },
+  { key: "galactic champions cup", label: comp("Galactic Champions Cup"), sigla: et("GCC"), icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300" },
+  { key: "galactic silver cup",    label: comp("Galactic Silver Cup"),    sigla: et("SIL"), icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200" },
+  { key: "intergalactic supercup", label: comp("Intergalactic SuperCup"), sigla: et("ISC"), icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300" },
+  { key: "cup",                    label: testo("Cup of 8 / 10"),          sigla: et("C8/10"), icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300" },
 ];
 
 function vincitoreCup(vincitori: Record<string, string | null>): string | null {

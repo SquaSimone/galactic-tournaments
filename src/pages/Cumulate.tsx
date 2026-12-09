@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { et } from "../nomi";
+import { comp, et, testo } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -55,13 +55,13 @@ const COMPETIZIONI: Array<{
   img?: string;
   accent: string;
 }> = [
-  { key: "galactic league",        sigla: "GL",  label: "Galactic League",        icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300" },
-  { key: "galactic cup",           sigla: "GC",  label: "Galactic Cup",           icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300" },
+  { key: "galactic league",        sigla: et("GL"),  label: comp("Galactic League"),        icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300" },
+  { key: "galactic cup",           sigla: et("GC"),  label: comp("Galactic Cup"),           icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300" },
   { key: "Kings League",           sigla: et("GKL"), label: et("Galactic Kings League"),  icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300" },
-  { key: "galactic champions cup", sigla: "GCC", label: "Galactic Champions Cup", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300" },
-  { key: "intergalactic supercup", sigla: "ISC", label: "Intergalactic SuperCup", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300" },
-  { key: "galactic silver cup",    sigla: "SIL", label: "Galactic Silver Cup",    icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200" },
-  { key: "cup",                    sigla: "C8/10", label: "Cup of 8 / 10",        icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300" },
+  { key: "galactic champions cup", sigla: et("GCC"), label: comp("Galactic Champions Cup"), icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300" },
+  { key: "intergalactic supercup", sigla: et("ISC"), label: comp("Intergalactic SuperCup"), icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300" },
+  { key: "galactic silver cup",    sigla: et("SIL"), label: comp("Galactic Silver Cup"),    icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200" },
+  { key: "cup",                    sigla: et("C8/10"), label: testo("Cup of 8 / 10"),        icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300" },
 ];
 
 function siglaSquadra(nome: string): string {
@@ -82,14 +82,14 @@ type H2HPartita = {
 type H2HSede = "Casa" | "Trasferta" | "Neutro";
 
 const COMP_LABEL: Record<string, string> = {
-  "galactic league": "Galactic League",
-  "galactic cup": "Galactic Cup",
+  "galactic league": comp("Galactic League"),
+  "galactic cup": comp("Galactic Cup"),
   "Kings League": et("Galactic Kings League"),
-  "galactic champions cup": "Galactic Champions Cup",
-  "intergalactic supercup": "Intergalactic SuperCup",
-  "galactic silver cup": "Galactic Silver Cup",
-  "cup of 8": "Cup of 8",
-  "cup of 10": "Cup of 10",
+  "galactic champions cup": comp("Galactic Champions Cup"),
+  "intergalactic supercup": comp("Intergalactic SuperCup"),
+  "galactic silver cup": comp("Galactic Silver Cup"),
+  "cup of 8": comp("Cup of 8"),
+  "cup of 10": comp("Cup of 10"),
 };
 
 /** Esito dal punto di vista di `squadra`. Rigori → pareggio. */
@@ -441,13 +441,13 @@ export default function Cumulate() {
 /** Modale che spiega come si calcolano gli Star Points. */
 function StarPointsInfoModal({ onClose }: { onClose: () => void }) {
   const trofei: Array<{ label: string; pts: number; accent: string; icon: string; img?: string }> = [
-    { label: "Galactic League",        pts: 5.00, accent: "text-sky-300",     icon: "🛰️", img: COMP_IMG["galactic league"] },
-    { label: "Galactic Champions Cup", pts: 3.75, accent: "text-emerald-300", icon: "⭐", img: COMP_IMG["galactic champions cup"] },
-    { label: "Galactic Cup",           pts: 2.50, accent: "text-amber-300",   icon: "🏆", img: COMP_IMG["galactic cup"] },
+    { label: comp("Galactic League"),        pts: 5.00, accent: "text-sky-300",     icon: "🛰️", img: COMP_IMG["galactic league"] },
+    { label: comp("Galactic Champions Cup"), pts: 3.75, accent: "text-emerald-300", icon: "⭐", img: COMP_IMG["galactic champions cup"] },
+    { label: comp("Galactic Cup"),           pts: 2.50, accent: "text-amber-300",   icon: "🏆", img: COMP_IMG["galactic cup"] },
     { label: et("Galactic Kings League"), pts: 2.00, accent: "text-purple-300",  icon: "👑", img: COMP_IMG["Kings League"] },
-    { label: "Cup of 8 / 10",          pts: 1.25, accent: "text-indigo-300",  icon: "🔟", img: COMP_IMG["cup"] },
-    { label: "Intergalactic SuperCup", pts: 0.75, accent: "text-pink-300",    icon: "🚀", img: COMP_IMG["intergalactic supercup"] },
-    { label: "Galactic Silver Cup (dalla stagione 15)", pts: 0.50, accent: "text-zinc-200", icon: "🌙", img: COMP_IMG["galactic silver cup"] },
+    { label: testo("Cup of 8 / 10"),          pts: 1.25, accent: "text-indigo-300",  icon: "🔟", img: COMP_IMG["cup"] },
+    { label: comp("Intergalactic SuperCup"), pts: 0.75, accent: "text-pink-300",    icon: "🚀", img: COMP_IMG["intergalactic supercup"] },
+    { label: comp("Galactic Silver Cup") + " (dalla stagione 15)", pts: 0.50, accent: "text-zinc-200", icon: "🌙", img: COMP_IMG["galactic silver cup"] },
   ];
   const medaglie: Array<{ label: string; pts: number; icon: string; color: string }> = [
     { label: "Oro (1° ranking)",     pts: 0.25, icon: "🥇", color: "text-amber-300" },
@@ -523,7 +523,7 @@ function StarPointsInfoModal({ onClose }: { onClose: () => void }) {
           </table>
 
           <div className="mt-5 p-3 rounded-lg bg-slate-800/60 border border-slate-700 text-xs">
-            <strong className="text-amber-300">Esempio</strong>: una squadra con 1 Galactic League, 2 Galactic Cup,
+            <strong className="text-amber-300">Esempio</strong>: una squadra con 1 {comp("Galactic League")}, 2 {comp("Galactic Cup")},
             1 oro e 3 bronzi ottiene <span className="font-mono text-amber-300">
               5.00 + 2·2.50 + 0.25 + 3·0.05 = 10.40
             </span> Star Points.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { et, testo } from "../nomi";
+import { comp, et, testo } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -33,13 +33,13 @@ const COMPETIZIONI: Array<{
   cardBg: string;
   border: string;
 }> = [
-  { key: "cup",                    slug: "cup",            label: "Cup of 8 / Cup of 10",   icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300", cardBg: "bg-indigo-950/30", border: "border-indigo-700/40" },
-  { key: "galactic league",        slug: "league",         label: "Galactic League",        icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300",     cardBg: "bg-sky-950/30",     border: "border-sky-700/40"     },
-  { key: "galactic cup",           slug: "galactic-cup",   label: "Galactic Cup",           icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300",   cardBg: "bg-amber-950/30",   border: "border-amber-700/40"   },
+  { key: "cup",                    slug: "cup",            label: testo("Cup of 8 / Cup of 10"),   icon: "🔟", img: COMP_IMG["cup"], accent: "text-indigo-300", cardBg: "bg-indigo-950/30", border: "border-indigo-700/40" },
+  { key: "galactic league",        slug: "league",         label: comp("Galactic League"),        icon: "🛰️", img: COMP_IMG["galactic league"], accent: "text-sky-300",     cardBg: "bg-sky-950/30",     border: "border-sky-700/40"     },
+  { key: "galactic cup",           slug: "galactic-cup",   label: comp("Galactic Cup"),           icon: "🏆", img: COMP_IMG["galactic cup"], accent: "text-amber-300",   cardBg: "bg-amber-950/30",   border: "border-amber-700/40"   },
   { key: "Kings League",           slug: "kings-league",   label: et("Galactic Kings League"), icon: "👑", img: COMP_IMG["Kings League"], accent: "text-purple-300",  cardBg: "bg-purple-950/30",  border: "border-purple-700/40"  },
-  { key: "galactic champions cup", slug: "champions-cup",  label: "Galactic Champions Cup", icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300", cardBg: "bg-emerald-950/30", border: "border-emerald-700/40" },
-  { key: "galactic silver cup",    slug: "silver-cup",     label: "Galactic Silver Cup",    icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200",    cardBg: "bg-zinc-800/30",    border: "border-zinc-500/40"    },
-  { key: "intergalactic supercup", slug: "supercup",       label: "Intergalactic SuperCup", icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300",    cardBg: "bg-pink-950/30",    border: "border-pink-700/40"    },
+  { key: "galactic champions cup", slug: "champions-cup",  label: comp("Galactic Champions Cup"), icon: "⭐", img: COMP_IMG["galactic champions cup"], accent: "text-emerald-300", cardBg: "bg-emerald-950/30", border: "border-emerald-700/40" },
+  { key: "galactic silver cup",    slug: "silver-cup",     label: comp("Galactic Silver Cup"),    icon: "🌙", img: COMP_IMG["galactic silver cup"], accent: "text-zinc-200",    cardBg: "bg-zinc-800/30",    border: "border-zinc-500/40"    },
+  { key: "intergalactic supercup", slug: "supercup",       label: comp("Intergalactic SuperCup"), icon: "🚀", img: COMP_IMG["intergalactic supercup"], accent: "text-pink-300",    cardBg: "bg-pink-950/30",    border: "border-pink-700/40"    },
 ];
 
 type CupFase = "ottavi" | "quarti" | "semifinale" | "finale";
@@ -571,9 +571,9 @@ function CupStorico() {
         <tbody>
           {pagedRows.map((r) => {
             const edizione = r.competizione === "cup of 10"
-              ? "Cup of 10"
+              ? comp("Cup of 10")
               : r.competizione === "cup of 8"
-                ? "Cup of 8"
+                ? comp("Cup of 8")
                 : "—";
             const semi1 = r.semifinaliste[0] ?? null;
             const semi2 = r.semifinaliste[1] ?? null;

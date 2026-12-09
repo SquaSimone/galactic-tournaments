@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { comp as nomeComp, et } from "../nomi";
+import { comp as nomeComp, et, testo } from "../nomi";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -68,14 +68,14 @@ const COMP_ORDER: string[] = [
 ];
 
 const COMP_LABEL: Record<string, string> = {
-  "galactic league": "Galactic League",
-  "galactic cup": "Galactic Cup",
+  "galactic league": nomeComp("Galactic League"),
+  "galactic cup": nomeComp("Galactic Cup"),
   "Kings League": et("Galactic Kings League"),
-  "galactic champions cup": "Galactic Champions Cup",
-  "galactic silver cup": "Galactic Silver Cup",
-  "intergalactic supercup": "Intergalactic SuperCup",
-  "cup of 8": "Cup of 8",
-  "cup of 10": "Cup of 10",
+  "galactic champions cup": nomeComp("Galactic Champions Cup"),
+  "galactic silver cup": nomeComp("Galactic Silver Cup"),
+  "intergalactic supercup": nomeComp("Intergalactic SuperCup"),
+  "cup of 8": nomeComp("Cup of 8"),
+  "cup of 10": nomeComp("Cup of 10"),
 };
 
 const COMP_ACCENT: Record<string, keyof typeof ACCENT> = {
@@ -209,18 +209,18 @@ const CARDS_BASE: Array<{
 }> = [
   {
     key: "galactic league",
-    label: "Galactic League",
-    sigla: "GL",
-    descrizione: "36 squadre, 4 fasce, fase a gironi + playoff fino alla finale",
+    label: nomeComp("Galactic League"),
+    sigla: et("GL"),
+    descrizione: testo("36 squadre, 4 fasce, fase a gironi + playoff fino alla finale"),
     accent: "sky",
     icon: "🛰️",
     img: COMP_IMG["galactic league"],
   },
   {
     key: "galactic cup",
-    label: "Galactic Cup",
-    sigla: "GC",
-    descrizione: "Coppa ad eliminazione diretta con turno preliminare",
+    label: nomeComp("Galactic Cup"),
+    sigla: et("GC"),
+    descrizione: testo("Coppa ad eliminazione diretta con turno preliminare"),
     accent: "amber",
     icon: "🏆",
     img: COMP_IMG["galactic cup"],
@@ -229,34 +229,34 @@ const CARDS_BASE: Array<{
     key: "Kings League",
     label: et("Galactic Kings League"),
     sigla: et("GKL"),
-    descrizione: "Leghe A, B, C con gironi e fase finale",
+    descrizione: testo("Leghe A, B, C con gironi e fase finale"),
     accent: "purple",
     icon: "👑",
     img: COMP_IMG["Kings League"],
   },
   {
     key: "galactic champions cup",
-    label: "Galactic Champions Cup",
-    sigla: "GCC",
-    descrizione: "La competizione più prestigiosa - 3 fasi fino alla finale",
+    label: nomeComp("Galactic Champions Cup"),
+    sigla: et("GCC"),
+    descrizione: testo("La competizione più prestigiosa - 3 fasi fino alla finale"),
     accent: "emerald",
     icon: "⭐",
     img: COMP_IMG["galactic champions cup"],
   },
   {
     key: "galactic silver cup",
-    label: "Galactic Silver Cup",
-    sigla: "SIL",
-    descrizione: "Le eliminate della Champions Cup: gironi e fase finale (dalla stagione 15)",
+    label: nomeComp("Galactic Silver Cup"),
+    sigla: et("SIL"),
+    descrizione: testo("Le eliminate della Champions Cup: gironi e fase finale (dalla stagione 15)"),
     accent: "silver",
     icon: "🌙",
     img: COMP_IMG["galactic silver cup"],
   },
   {
     key: "intergalactic supercup",
-    label: "Intergalactic SuperCup",
-    sigla: "ISC",
-    descrizione: "I vincitori dei 4 tornei si sfidano per la supremazia",
+    label: nomeComp("Intergalactic SuperCup"),
+    sigla: et("ISC"),
+    descrizione: testo("I vincitori dei 4 tornei si sfidano per la supremazia"),
     accent: "pink",
     icon: "🚀",
     img: COMP_IMG["intergalactic supercup"],
@@ -264,9 +264,9 @@ const CARDS_BASE: Array<{
   {
     // placeholder — viene sovrascritto in base alla stagione (Cup of 8 o 10)
     key: "_cup",
-    label: "Cup of 10",
-    sigla: "C10",
-    descrizione: "Le migliori squadre del ranking in competizione",
+    label: nomeComp("Cup of 10"),
+    sigla: et("C10"),
+    descrizione: testo("Le migliori squadre del ranking in competizione"),
     accent: "indigo",
     icon: "🔟",
     img: COMP_IMG["cup"],
@@ -427,8 +427,8 @@ export default function Competizioni() {
         return {
           ...c,
           key: cupKey,
-          label: isCup8 ? "Cup of 8" : "Cup of 10",
-          sigla: isCup8 ? "C8" : "C10",
+          label: nomeComp(isCup8 ? "Cup of 8" : "Cup of 10"),
+          sigla: et(isCup8 ? "C8" : "C10"),
           descrizione: isCup8
             ? "Le migliori 8 squadre del ranking in competizione"
             : "Le migliori 10 squadre del ranking in competizione",
@@ -702,13 +702,13 @@ export default function Competizioni() {
                     <tr>
                       <th className="text-center py-3 px-3 w-16">#</th>
                       <th className="text-left py-3 px-4">Squadra</th>
-                      <th className="text-right py-3 px-3 hidden md:table-cell">GL</th>
-                      <th className="text-right py-3 px-3 hidden md:table-cell">GC</th>
+                      <th className="text-right py-3 px-3 hidden md:table-cell">{et("GL")}</th>
+                      <th className="text-right py-3 px-3 hidden md:table-cell">{et("GC")}</th>
                       <th className="text-right py-3 px-3 hidden md:table-cell">{et("KL")}</th>
-                      <th className="text-right py-3 px-3 hidden md:table-cell">CC</th>
-                      <th className="text-right py-3 px-3 hidden md:table-cell">SC</th>
+                      <th className="text-right py-3 px-3 hidden md:table-cell">{et("CC")}</th>
+                      <th className="text-right py-3 px-3 hidden md:table-cell">{et("SC")}</th>
                       {conSilver && (
-                        <th className="text-right py-3 px-3 hidden md:table-cell">SIL</th>
+                        <th className="text-right py-3 px-3 hidden md:table-cell">{et("SIL")}</th>
                       )}
                       <th className="text-right py-3 px-4 font-bold">Totale</th>
                       <th className="text-right py-3 px-4 w-32">%</th>
@@ -863,8 +863,8 @@ export default function Competizioni() {
           {/* Legenda */}
           {rankingType === "stagionale" ? (
             <p className="text-xs text-slate-500 mt-3 hidden md:block">
-              GL = Galactic League · GC = Galactic Cup · {et("KL")} = {nomeComp("Kings League")} · CC = Galactic Champions Cup · SC = SuperCup
-              {conSilver && " · SIL = Galactic Silver Cup"}
+              {et("GL")} = {nomeComp("Galactic League")} · {et("GC")} = {nomeComp("Galactic Cup")} · {et("KL")} = {nomeComp("Kings League")} · {et("CC")} = {nomeComp("Galactic Champions Cup")} · {et("SC")} = {testo("SuperCup")}
+              {conSilver && ` · ${et("SIL")} = ${nomeComp("Galactic Silver Cup")}`}
             </p>
           ) : (
             <p className="text-xs text-slate-500 mt-3">
@@ -907,7 +907,7 @@ function RankingInfoModal({ onClose }: { onClose: () => void }) {
           <section>
             <h4 className="text-lg font-bold text-cyan-300 mb-4">Ranking Stagionale</h4>
             <p className="mb-4 text-xs text-slate-400">
-              Punteggio accumulato nelle 5 competizioni della stagione (Cup of 8/10 non concorre).
+              Punteggio accumulato nelle 5 competizioni della stagione ({testo("Cup of 8/10")} non concorre).
               Pareggio per il ranking: solo se la partita finisce ai rigori
               (es. <code className="text-slate-300">1-1 (4-3)</code>); se decisa ai supplementari
               (es. <code className="text-slate-300">2-1 [0-0]</code>) conta come vittoria/sconfitta normale.
@@ -915,7 +915,7 @@ function RankingInfoModal({ onClose }: { onClose: () => void }) {
 
             {/* Galactic League */}
             <div className="mb-5 rounded-lg bg-slate-800/40 border border-slate-700 p-4">
-              <h5 className="font-bold text-sky-300 mb-2">G.L (Galactic League)</h5>
+              <h5 className="font-bold text-sky-300 mb-2">{et("G.L")} ({nomeComp("Galactic League")})</h5>
               <div className="text-xs space-y-1 text-slate-300 font-mono">
                 <div>1 punto a vittoria, 0.5 punti a pareggio.</div>
                 <div>Chi arriva tra le prime 8: 2 punti bonus (come se avesse vinto gli spareggi entrambe le partite).</div>
@@ -925,7 +925,7 @@ function RankingInfoModal({ onClose }: { onClose: () => void }) {
 
             {/* Galactic Cup */}
             <div className="mb-5 rounded-lg bg-slate-800/40 border border-slate-700 p-4">
-              <h5 className="font-bold text-amber-300 mb-2">G.C (Galactic Cup)</h5>
+              <h5 className="font-bold text-amber-300 mb-2">{et("G.C")} ({nomeComp("Galactic Cup")})</h5>
               <div className="text-xs space-y-1 text-slate-300 font-mono">
                 <div>Esci al 1° turno: 0 punti</div>
                 <div>Esci al 2° turno: 0.5 punti</div>
@@ -985,7 +985,7 @@ function RankingInfoModal({ onClose }: { onClose: () => void }) {
 
             {/* Champions Cup */}
             <div className="mb-5 rounded-lg bg-slate-800/40 border border-slate-700 p-4">
-              <h5 className="font-bold text-emerald-300 mb-2">C.C (Galactic Champions Cup)</h5>
+              <h5 className="font-bold text-emerald-300 mb-2">{et("C.C")} ({nomeComp("Galactic Champions Cup")})</h5>
 
               <div className="mb-3">
                 <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
@@ -1023,7 +1023,7 @@ function RankingInfoModal({ onClose }: { onClose: () => void }) {
 
             {/* SuperCup */}
             <div className="mb-2 rounded-lg bg-slate-800/40 border border-slate-700 p-4">
-              <h5 className="font-bold text-pink-300 mb-2">I.S.C (Intergalactic SuperCup)</h5>
+              <h5 className="font-bold text-pink-300 mb-2">{et("I.S.C")} ({nomeComp("Intergalactic SuperCup")})</h5>
               <div className="text-xs space-y-1 text-slate-300 font-mono">
                 <div>Chi arriva in finale (sconfitta): 0.5 punti</div>
                 <div>Chi vince il torneo: 1 punto</div>
@@ -1032,15 +1032,14 @@ function RankingInfoModal({ onClose }: { onClose: () => void }) {
 
             {/* Silver Cup */}
             <div className="mt-5 mb-2 rounded-lg bg-slate-800/40 border border-slate-700 p-4">
-              <h5 className="font-bold text-zinc-200 mb-2">SIL (Galactic Silver Cup, dalla stagione 15)</h5>
+              <h5 className="font-bold text-zinc-200 mb-2">{et("SIL")} ({nomeComp("Galactic Silver Cup")}, dalla stagione 15)</h5>
               <div className="text-xs space-y-1 text-slate-300 font-mono">
                 <div>Chi perde in semifinale: 0.5 punti</div>
                 <div>Chi arriva in finale (sconfitta): 1 punto</div>
                 <div>Chi vince il torneo: 1.5 punti</div>
               </div>
               <p className="mt-2 text-xs text-slate-400">
-                La giocano le eliminate della Champions Cup, quindi il massimo teorico non cambia: il
-                percorso migliore passa sempre dalla fase finale della Champions.
+                {testo("La giocano le eliminate della Champions Cup, quindi il massimo teorico non cambia: il percorso migliore passa sempre dalla fase finale della Champions.")}
               </p>
             </div>
 
@@ -2162,7 +2161,7 @@ function ExcelLeagueView({
               <span><span className="inline-block w-3 h-3 align-middle bg-emerald-700/40 mr-1"></span>1-8 qualificate ottavi</span>
               <span><span className="inline-block w-3 h-3 align-middle bg-sky-500/20 mr-1"></span>9-24 playoff</span>
               <span>25-28 eliminate</span>
-              <span><span className="inline-block w-3 h-3 align-middle bg-rose-500/20 mr-1"></span>29-36 playoff Galactic Cup</span>
+              <span><span className="inline-block w-3 h-3 align-middle bg-rose-500/20 mr-1"></span>29-36 playoff {nomeComp("Galactic Cup")}</span>
             </div>
           </div>
         )}
