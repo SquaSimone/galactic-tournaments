@@ -83,6 +83,43 @@ def test_andata_e_ritorno_su_tutti_i_nomi(registro, righe_campione):
     assert m.squadra("Xenox") == "Xenox"
 
 
+def _testi_fissi_del_backend(nomi_squadra):
+    """Le stringhe scritte nel codice del backend (messaggi, etichette, pezzi di
+    f-string), tranne le docstring, che non arrivano all'interfaccia, e le
+    stringhe che sono esattamente il nome di una squadra (dati, non testo)."""
+    import ast
+    testi = []
+    for f in SRC.rglob("*.py"):
+        albero = ast.parse(f.read_text(encoding="utf-8"))
+        docstring = {id(n.body[0].value) for n in ast.walk(albero)
+                     if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                     and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+        for n in ast.walk(albero):
+            if (isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstring
+                    and n.value not in nomi_squadra):
+                testi.append((f.relative_to(SRC).as_posix(), n.lineno, n.value))
+    return testi
+
+
+def _dove_compare(parola, testi):
+    trova = re.compile(r"(?<!\w)" + re.escape(parola) + r"(?!\w)")
+    return [(f, riga) for f, riga, t in testi if trova.search(t)]
+
+
+def test_nessuna_chiave_di_squadra_nei_testi_fissi_del_backend(registro):
+    """Lo strato traduce i nomi di squadra per parola intera in tutte le risposte
+    all'interfaccia: una chiave che fosse anche una parola dei testi fissi del
+    backend (un nome comune come "Shadow") verrebbe tradotta dove non è una
+    squadra. Le chiavi di competizione si traducono solo nei messaggi di errore,
+    dove ogni occorrenza è la competizione stessa: per loro il controllo non
+    serve."""
+    testi = _testi_fissi_del_backend({s.nome for s in registro})
+    assert _dove_compare("squadra", testi)          # il controllo vede davvero i testi
+    assert _dove_compare("Squadra", testi)
+    trovate = {k: _dove_compare(k, testi) for k in mappa().squadre}
+    assert {k: v for k, v in trovate.items() if v} == {}
+
+
 @pytest.mark.parametrize("voce, errore", [
     ({"competizioni": {"Kings League": "<DA DECIDERE>"}}, "segnaposto"),
     ({"squadre": {"Snow Kids": "Nivalis", "Wambas": "Nivalis"}}, "duplicato"),
