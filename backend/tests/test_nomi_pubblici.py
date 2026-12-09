@@ -120,6 +120,19 @@ def test_nessuna_chiave_di_squadra_nei_testi_fissi_del_backend(registro):
     assert {k: v for k, v in trovate.items() if v} == {}
 
 
+def test_nessun_nome_pubblico_di_squadra_nei_testi_fissi_del_backend(registro):
+    """Con i nomi personalizzati è il browser a sostituire, per parola intera, i
+    36 nomi pubblici nelle risposte: nessuno di loro deve essere anche una
+    parola dei testi fissi del backend ("Shadow", "Lightning", "Pirates" sono
+    nomi di squadra veri)."""
+    m = mappa()
+    testi = _testi_fissi_del_backend({s.nome for s in registro})
+    pubblici = {m.squadra(s.nome) for s in registro}
+    assert len(pubblici) == 36
+    trovate = {k: _dove_compare(k, testi) for k in pubblici}
+    assert {k: v for k, v in trovate.items() if v} == {}
+
+
 @pytest.mark.parametrize("voce, errore", [
     ({"competizioni": {"Kings League": "<DA DECIDERE>"}}, "segnaposto"),
     ({"squadre": {"Snow Kids": "Nivalis", "Wambas": "Nivalis"}}, "duplicato"),

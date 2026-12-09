@@ -1,7 +1,8 @@
 // Nomi pubblici: strato di sola presentazione.
 //
-// La mappa è una sola, nel backend (backend/src/nomi-pubblici.json), e arriva
-// da GET /api/nomi-pubblici all'avvio, prima che l'app venga caricata.
+// La mappa è una sola, nel backend (backend/src/nomi-pubblici.json). Al browser
+// arrivano solo i nomi pubblici, da GET /api/nomi-pubblici all'avvio, prima
+// che l'app venga caricata: nessun nome interno di squadra.
 //
 // - Squadre: ogni richiesta al backend porta `X-Nomi: pubblici`, e il backend
 //   risponde con i nomi pubblici delle squadre. Le scritture mandano id (i
@@ -15,13 +16,13 @@
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
 type Mappa = {
-  progetto: Record<string, string>;
-  squadre: Record<string, string>;
+  progetto: string;
+  squadre: string[];                       // i 36 nomi pubblici (nessun nome interno)
   competizioni: Record<string, string>;
   etichette_interfaccia: Record<string, string>;
 };
 
-let mappa: Mappa = { progetto: {}, squadre: {}, competizioni: {}, etichette_interfaccia: {} };
+let mappa: Mappa = { progetto: "", squadre: [], competizioni: {}, etichette_interfaccia: {} };
 
 /** Etichetta dell'interfaccia ("Galactic Kings League", "GKL", "KL"). */
 export const et = (testo: string): string => mappa.etichette_interfaccia[testo] ?? testo;
@@ -43,8 +44,11 @@ export const testo = (s: string | null | undefined): string => {
   return out;
 };
 
-/** Nome del progetto. */
-export const progetto = (nome = "Galactic Tournaments"): string => mappa.progetto[nome] ?? nome;
+/** Nome pubblico del progetto. */
+export const progetto = (): string => mappa.progetto;
+
+/** I nomi pubblici delle 36 squadre. */
+export const squadrePubbliche = (): readonly string[] => mappa.squadre;
 
 
 /** Aggiunge `X-Nomi: pubblici` a ogni richiesta al backend. */

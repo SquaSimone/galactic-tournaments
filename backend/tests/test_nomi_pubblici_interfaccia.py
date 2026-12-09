@@ -159,8 +159,10 @@ def test_il_frontend_non_cerca_niente_per_nome_di_squadra():
     from pathlib import Path
     src = Path(__file__).resolve().parents[2] / "src"
     sorgenti = [p for p in src.rglob("*") if p.suffix in (".ts", ".tsx", ".css", ".json", ".html")]
-    assert sorgenti
-    trovati = {(p.name, n) for p in sorgenti for n in mappa().squadre if n in p.read_text(encoding="utf-8")}
+    sorgenti.append(src.parent / "index.html")
+    assert len(sorgenti) > 1
+    interni = set(mappa().squadre) | set(mappa().progetto)          # anche il nome interno del progetto
+    trovati = {(p.name, n) for p in sorgenti for n in interni if n in p.read_text(encoding="utf-8")}
     assert trovati == set()
 
 
@@ -183,5 +185,19 @@ def test_messaggi_di_errore_con_il_nome_pubblico_della_competizione(mondo):
 def test_senza_intestazione_l_api_resta_con_i_nomi_interni(con_s13):
     st, dati = _chiama("GET", "/api/partite", stagione=12)
     assert st == 200 and _contiene(dati, {"Snow Kids", "Gyras"}) and not _contiene(dati, {"Nivalis", "Gyrex"})
-    st, n = _chiama("GET", "/api/nomi-pubblici", intestazioni=PUBBLICI)
-    assert st == 200 and n == mappa().come_dict()                  # la mappa stessa non si traduce
+
+
+def test_al_browser_arrivano_solo_i_nomi_pubblici(registro):
+    """GET /api/nomi-pubblici non contiene nessun nome interno di squadra, né il
+    nome interno del progetto: chi apre l'app non li vede. Le squadre sono le 36
+    come le mostra l'interfaccia."""
+    m = mappa()
+    for intestazioni in (PUBBLICI, None):
+        st, n = _chiama("GET", "/api/nomi-pubblici", intestazioni=intestazioni)
+        assert st == 200
+        assert set(n) == {"progetto", "squadre", "competizioni", "etichette_interfaccia"}
+        assert n["progetto"] == "Nova League"
+        assert n["squadre"] == sorted(m.squadra(s.nome) for s in registro) and len(set(n["squadre"])) == 36
+        assert {"Nivalis", "Wandara", "Mekanoid", "Akyra", "Gyrex", "Team Empyrea"} <= set(n["squadre"])
+        assert _contiene(n, set(m.squadre) | set(m.progetto)) == set()
+        assert n["competizioni"] == m.competizioni and n["etichette_interfaccia"] == m.etichette_interfaccia

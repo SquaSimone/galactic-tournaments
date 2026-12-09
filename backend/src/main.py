@@ -270,8 +270,19 @@ async def _nomi_pubblici_in_uscita(request, call_next):
 
 @app.get("/api/nomi-pubblici")
 def get_nomi_pubblici():
-    """La mappa dei nomi pubblici, per l'interfaccia (sola lettura)."""
-    return _mappa_nomi_pubblici().come_dict()
+    """I nomi pubblici, per l'interfaccia (sola lettura). Solo i nomi pubblici:
+    nessun nome interno di squadra arriva al browser. Le chiavi di competizione
+    ("Kings League") e le etichette sono le chiavi tecniche che il frontend usa
+    già nel suo codice; non si mostrano mai."""
+    from src.squadre import RegistroSquadre
+    m = _mappa_nomi_pubblici()
+    (progetto,) = m.progetto.values()
+    return {
+        "progetto": progetto,
+        "squadre": sorted(m.squadra(s.nome) for s in RegistroSquadre.da_file()),
+        "competizioni": dict(m.competizioni),
+        "etichette_interfaccia": dict(m.etichette_interfaccia),
+    }
 
 
 @app.get("/api/health")
