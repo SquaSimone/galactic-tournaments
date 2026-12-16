@@ -151,7 +151,8 @@ def ranking(posizioni: Mapping[int, Mapping[str, int]]) -> dict:
             if pos <= 3:
                 podi[q][pos] += 1
     podio = sorted(({"squadra": q, "primo": c[1], "secondo": c[2], "terzo": c[3], "totale": sum(c.values())}
-                    for q, c in podi.items()), key=lambda x: (-x["totale"], -x["primo"], -x["secondo"], x["squadra"]))
+                    for q, c in podi.items()),
+                   key=lambda x: (-x["primo"], -x["secondo"], -x["terzo"], x["squadra"]))   # come alle Olimpiadi
     return {"salti_in_su": su[:QUANTI], "salti_in_giu": giu[:QUANTI], "podio": podio}
 
 

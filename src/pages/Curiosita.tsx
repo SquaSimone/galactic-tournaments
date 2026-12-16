@@ -64,7 +64,12 @@ type Evento = {
 };
 type Onori = {
   eventi: Evento[];
-  bacheca: { squadra: string; conteggi: Partial<Record<Famiglia, Record<Livello, number>>>; prime_assolute: number; totale: number }[];
+  bacheca: {
+    squadra: string;
+    conteggi: Partial<Record<Famiglia, Record<Livello, number>>>;
+    prime: Partial<Record<Famiglia, Record<Livello, number>>>;
+    prime_assolute: number; totale: number;
+  }[];
   soglie: {
     ranking: number[]; collezione: number[]; specialista: number[]; podio: number[];
     scalata: number[]; qualificazione: number[];
@@ -179,18 +184,29 @@ function SezioneOnorificenze({ onori }: { onori: Onori }) {
       )}
 
       <Tabella
-        titolo="Bacheca"
+        titolo="Bacheca (con il cerchio dorato: prime assolute)"
         intestazioni={["Squadra", ...FAMIGLIE.map((f) => NOME_FAMIGLIA[f]), "Prime assolute"]}
         righe={onori.bacheca.map((b) => [
           b.squadra,
           ...FAMIGLIE.map((f) => (
-            <span className="flex gap-1">
-              {LIVELLI.filter((lv) => (b.conteggi[f]?.[lv] ?? 0) > 0).map((lv) => (
-                <span key={lv} className="flex items-center text-xs text-slate-300">
-                  <Medaglia famiglia={f} livello={lv} titolo={`${NOME_FAMIGLIA[f]} – ${NOME_LIVELLO[lv]}`} />
-                  ×{b.conteggi[f]![lv]}
-                </span>
-              ))}
+            <span className="flex flex-wrap gap-1">
+              {LIVELLI.flatMap((lv) => {
+                const tot = b.conteggi[f]?.[lv] ?? 0;
+                const prime = b.prime[f]?.[lv] ?? 0;
+                const nome = `${NOME_FAMIGLIA[f]} – ${NOME_LIVELLO[lv]}`;
+                return [
+                  prime > 0 && (
+                    <span key={`${lv}p`} className="flex items-center text-xs text-amber-200">
+                      <Medaglia famiglia={f} livello={lv} anello titolo={`${nome} (prima assoluta)`} />×{prime}
+                    </span>
+                  ),
+                  tot - prime > 0 && (
+                    <span key={lv} className="flex items-center text-xs text-slate-300">
+                      <Medaglia famiglia={f} livello={lv} titolo={nome} />×{tot - prime}
+                    </span>
+                  ),
+                ];
+              })}
             </span>
           )),
           b.prime_assolute,
@@ -364,7 +380,7 @@ export default function Curiosita() {
         </Sezione>
       </div>
 
-      <Sezione titolo="Podio del ranking stagionale" sotto="Quante volte prima, seconda e terza.">
+      <Sezione titolo="Podio del ranking stagionale" sotto="Quante volte prima, seconda e terza; in ordine olimpico (prima i primi posti, poi i secondi, poi i terzi).">
         <Tabella
           intestazioni={["Squadra", "1ª", "2ª", "3ª", "Totale"]}
           righe={ranking.podio.slice(0, 12).map((p) => [p.squadra, p.primo, p.secondo, p.terzo, p.totale])}

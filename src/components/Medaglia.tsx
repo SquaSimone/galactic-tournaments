@@ -50,8 +50,10 @@ function esagono(cx: number, cy: number, r: number) {
   }).join(" ");
 }
 
-export function Medaglia({ famiglia, livello, grande = false, sigla, titolo }: {
-  famiglia: Famiglia; livello: Livello; grande?: boolean; sigla?: string; titolo?: string;
+/** `grande`: prima assoluta nell'albo (più grande, con il cerchio e il bagliore);
+ *  `anello`: solo il cerchio, alla dimensione normale (prima assoluta in bacheca). */
+export function Medaglia({ famiglia, livello, grande = false, anello = false, sigla, titolo }: {
+  famiglia: Famiglia; livello: Livello; grande?: boolean; anello?: boolean; sigla?: string; titolo?: string;
 }) {
   const id = useId().replace(/:/g, "");
   const [chiaro, medio, scuro] = METALLO[livello];
@@ -72,7 +74,10 @@ export function Medaglia({ famiglia, livello, grande = false, sigla, titolo }: {
       {/* nastro */}
       <polygon points="20,0 30,0 34,26 26,30" fill={NASTRO[famiglia]} />
       <polygon points="44,0 34,0 30,26 38,30" fill={NASTRO[famiglia]} opacity="0.8" />
-      {grande && <circle cx={cx} cy={cy} r="29" fill="none" stroke={chiaro} strokeWidth="1.5" strokeDasharray="3 2" />}
+      {(grande || anello) && (
+        <circle cx={cx} cy={cy} r="29" fill="none" stroke={grande ? chiaro : "#fcd34d"}
+          strokeWidth={grande ? 1.5 : 2.5} strokeDasharray={grande ? "3 2" : undefined} />
+      )}
       {famiglia === "stagione" && (
         <g>
           <circle cx={cx} cy={cy} r="22" fill={g} stroke={scuro} strokeWidth="1.5" />

@@ -62,7 +62,10 @@ def test_salti_e_podio_del_ranking():
     r = C.ranking(pos)
     assert r["salti_in_su"] == [{"squadra": "B", "da_stagione": 1, "a_stagione": 2, "da": 20, "a": 2, "salto": 18}]
     assert r["salti_in_giu"][0]["squadra"] == "A" and r["salti_in_giu"][0]["salto"] == -14   # 2 -> 4: non consecutive
-    assert r["podio"][0] == {"squadra": "C", "primo": 0, "secondo": 1, "terzo": 2, "totale": 3}
+    # ordine olimpico: prima i primi posti, poi i secondi, poi i terzi (non il totale)
+    assert r["podio"] == [{"squadra": "A", "primo": 2, "secondo": 0, "terzo": 0, "totale": 2},
+                          {"squadra": "C", "primo": 0, "secondo": 1, "terzo": 2, "totale": 3},
+                          {"squadra": "B", "primo": 0, "secondo": 1, "terzo": 0, "totale": 1}]
 
 
 def test_serie_nella_league():

@@ -172,6 +172,14 @@ def test_bacheca():
     assert (b[1]["prime_assolute"], b[1]["totale"]) == (1, 1)
 
 
+def test_bacheca_separa_le_prime_assolute():
+    ev = O.calcola({1: {L: "A", C: "A"}, 2: {L: "B", C: "B"}, 3: {L: "A", C: "A"}}, {})
+    a = next(x for x in O.bacheca(ev) if x["squadra"] == "A")
+    assert a["conteggi"]["stagione"]["bronzo"] == 2 and a["prime"]["stagione"]["bronzo"] == 1
+    b = next(x for x in O.bacheca(ev) if x["squadra"] == "B")
+    assert b["conteggi"]["stagione"]["bronzo"] == 1 and b["prime"]["stagione"]["bronzo"] == 0
+
+
 def test_endpoint_senza_la_stagione_sotto_test(mondo, monkeypatch):
     monkeypatch.setattr(O, "SOGLIE_RANKING", [0.0, 101.0, 102.0, 103.0])   # tutti bronzo nel ranking
     monkeypatch.setattr(O, "SOGLIE_PODIO", [1, 101, 102, 103])             # bronzo a ogni serie che comincia

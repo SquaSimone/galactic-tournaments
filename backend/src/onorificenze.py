@@ -214,12 +214,16 @@ def _segna_prime(eventi: list[dict]) -> None:
 
 
 def bacheca(eventi: list[dict]) -> list[dict]:
-    """Per squadra: quante onorificenze per famiglia e livello, e le prime assolute."""
+    """Per squadra: quante onorificenze per famiglia e livello (`conteggi`), di
+    cui quante prime assolute (`prime`), e i totali."""
     per: dict[str, dict] = {}
     for e in eventi:
-        b = per.setdefault(e["squadra"], {"squadra": e["squadra"], "conteggi": {}, "prime_assolute": 0, "totale": 0})
+        b = per.setdefault(e["squadra"], {"squadra": e["squadra"], "conteggi": {}, "prime": {},
+                                          "prime_assolute": 0, "totale": 0})
         fam = b["conteggi"].setdefault(e["famiglia"], {lv: 0 for lv in LIVELLI})
         fam[e["livello"]] += 1
+        prime = b["prime"].setdefault(e["famiglia"], {lv: 0 for lv in LIVELLI})
+        prime[e["livello"]] += e["prima_assoluta"]
         b["prime_assolute"] += e["prima_assoluta"]
         b["totale"] += 1
     peso = {lv: 10 ** i for i, lv in enumerate(LIVELLI)}
