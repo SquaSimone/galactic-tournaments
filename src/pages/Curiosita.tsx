@@ -26,7 +26,26 @@ type Dati = {
     podio: { squadra: string; primo: number; secondo: number; terzo: number; totale: number }[];
   };
   serie_league: { vittorie_di_fila: Serie[]; imbattibilita: Serie[] };
+  serie_tutte: { vittorie_di_fila: SerieLunga[]; imbattibilita: SerieLunga[] };
+  stagioni_senza_calendario: number[];
 };
+type Punto = { stagione: number; turno: number; competizione: string; giornata: string };
+type SerieLunga = { squadra: string; partite: number; dal: Punto; al: Punto; aperta: boolean };
+
+const cellaPunto = (p: Punto) => (
+  <span>
+    <b className="text-white">S{p.stagione}</b> <span className="text-slate-500">· turno {p.turno}</span>
+    <span className="block text-xs text-slate-400">{nomeComp(p.competizione)} – {testo(p.giornata)}</span>
+  </span>
+);
+
+const righeSerie = (xs: SerieLunga[]) =>
+  xs.map((x) => [
+    x.squadra,
+    <span>{x.partite}{x.aperta && <span className="ml-2 text-xs text-emerald-300">ancora aperta</span>}</span>,
+    cellaPunto(x.dal),
+    cellaPunto(x.al),
+  ]);
 type Salto = { squadra: string; da_stagione: number; a_stagione: number; da: number; a: number; salto: number };
 type Serie = { squadra: string; stagione: number; partite: number };
 
@@ -285,7 +304,10 @@ export default function Curiosita() {
   if (errore) return <p className="text-rose-300">Errore nel caricamento: {errore}</p>;
   if (!dati) return <p className="text-slate-400">Caricamento dei record…</p>;
 
-  const { record, dinastie, finali, rivalita, ranking, serie_league } = dati;
+  const { record, dinastie, finali, rivalita, ranking, serie_league, serie_tutte } = dati;
+  const notaCalendario = dati.stagioni_senza_calendario.length
+    ? ` Escluse (calendario non ricostruibile): ${dati.stagioni_senza_calendario.map(S).join(", ")}.`
+    : "";
   const ultima = dati.stagioni[dati.stagioni.length - 1];
 
   return (
@@ -399,6 +421,17 @@ export default function Curiosita() {
             intestazioni={["Squadra", "Stagione", "Partite senza sconfitte"]}
             righe={serie_league.imbattibilita.map((x) => [x.squadra, S(x.stagione), x.partite])}
           />
+        </Sezione>
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        <Sezione titolo="Serie su tutte le competizioni: vittorie di fila"
+          sotto={`Nell'ordine del calendario della stagione, anche a cavallo fra due stagioni. Una vittoria ai rigori non conta come vittoria.${notaCalendario}`}>
+          <Tabella intestazioni={["Squadra", "Vittorie di fila", "Dal", "Al"]} righe={righeSerie(serie_tutte.vittorie_di_fila)} />
+        </Sezione>
+        <Sezione titolo="Serie su tutte le competizioni: imbattibilità"
+          sotto={`Partite senza sconfitte, nell'ordine del calendario; i rigori non interrompono la serie.${notaCalendario}`}>
+          <Tabella intestazioni={["Squadra", "Senza sconfitte", "Dal", "Al"]} righe={righeSerie(serie_tutte.imbattibilita)} />
         </Sezione>
       </div>
     </div>

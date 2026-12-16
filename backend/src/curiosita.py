@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from typing import Iterable, Mapping, Optional
+from typing import Callable, Iterable, Mapping, Optional
 
 # Le 4 competizioni principali e le altre coppe, con la Cup of 8 / Cup of 10
 # riunite in "cup" (come i trofei delle cumulate).
@@ -177,4 +177,41 @@ def serie_league(righe: Iterable[Mapping], competizione: str = "galactic league"
         vittorie.append({"squadra": q, "stagione": s, "partite": mv})
         imbattute.append({"squadra": q, "stagione": s, "partite": mi})
     ordina = lambda xs: sorted(xs, key=lambda x: (-x["partite"], x["stagione"], x["squadra"]))[:QUANTI]
+    return {"vittorie_di_fila": ordina(vittorie), "imbattibilita": ordina(imbattute)}
+
+
+def serie_tutte(sequenza: Iterable[tuple[int, int, Mapping]]) -> dict:
+    """Vittorie di fila e imbattibilità più lunghe su tutte le competizioni,
+    nell'ordine del calendario (src/calendario.py) e anche a cavallo fra due
+    stagioni. `sequenza`: (stagione, turno, partita) già in ordine. Una partita
+    decisa ai rigori non è una vittoria, ma non interrompe l'imbattibilità. Per
+    ogni serie: da dove a dove, e se è ancora aperta (arriva all'ultima partita
+    giocata dalla squadra)."""
+    per: dict[str, list] = defaultdict(list)
+    for s, t, r in sequenza:
+        if (p := punteggio(r["risultato"])) is None:
+            continue
+        for q, gf, gs in ((r["squadra_casa"], p[0], p[1]), (r["squadra_trasferta"], p[1], p[0])):
+            per[q].append(("V" if gf > gs else "S" if gf < gs else "P", s, t, r))
+
+    def punto(x) -> dict:
+        _, s, t, r = x
+        return {"stagione": s, "turno": t, "competizione": chiave_competizione(str(r["Competizione"])),
+                "giornata": str(r["giornata"])}
+
+    def serie(esiti: list, dentro: Callable[[str], bool], q: str) -> list[dict]:
+        out, inizio = [], None
+        for i, x in enumerate(esiti + [None]):
+            if x is not None and dentro(x[0]):
+                inizio = i if inizio is None else inizio
+                continue
+            if inizio is not None:
+                out.append({"squadra": q, "partite": i - inizio, "dal": punto(esiti[inizio]),
+                            "al": punto(esiti[i - 1]), "aperta": x is None})
+            inizio = None
+        return out
+
+    vittorie = [x for q, es in per.items() for x in serie(es, lambda e: e == "V", q)]
+    imbattute = [x for q, es in per.items() for x in serie(es, lambda e: e != "S", q)]
+    ordina = lambda xs: sorted(xs, key=lambda x: (-x["partite"], x["dal"]["stagione"], x["dal"]["turno"], x["squadra"]))[:QUANTI]
     return {"vittorie_di_fila": ordina(vittorie), "imbattibilita": ordina(imbattute)}

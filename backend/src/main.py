@@ -4098,7 +4098,26 @@ def get_curiosita():
         "rivalita": C.rivalita(righe),
         "ranking": C.ranking(posizioni),
         "serie_league": C.serie_league(righe),
+        **_serie_calendario(df, stagioni),
     }
+
+
+def _serie_calendario(df, stagioni: list[int]) -> dict:
+    """Serie su tutte le competizioni nell'ordine del calendario (src/calendario.py).
+    Una stagione che il calendario non sa ordinare (per esempio un girone a metà)
+    si salta e si dice quale."""
+    from src import calendario as CAL
+    from src import curiosita as C
+    sequenza, senza = [], []
+    ordinato = df.sort_values(["stagione", "ordine", "id"])
+    for s in stagioni:
+        try:
+            turni = CAL.turni_stagione(ordinato[ordinato["stagione"] == s].to_dict("records"), ordina_gironi_a_giornate)
+        except ValueError:
+            senza.append(s)
+            continue
+        sequenza += [(s, t, r) for t, r in turni]
+    return {"serie_tutte": C.serie_tutte(sequenza), "stagioni_senza_calendario": senza}
 
 
 @app.get("/api/onorificenze")
