@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { comp, et, testo } from "../nomi";
-import { Medaglia, NOME_LIVELLO, type Famiglia, type Livello } from "../components/Medaglia";
+import { Medaglia, NASTRO_COMPETIZIONE, NOME_LIVELLO, type Famiglia, type Livello } from "../components/Medaglia";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -79,24 +79,35 @@ type Evento = {
     coppe?: string[]; percentuale?: number; volte?: number; competizione?: string; titoli?: number;
     stagioni_di_fila?: number; dal?: number;
     vinte?: number; pari?: number; campione?: boolean; da?: number; a?: number; qualificazioni?: number;
+    partite?: number; soglia?: number; aperta?: boolean;
+    inizio?: { stagione: number; turno: number }; fine?: { stagione: number; turno: number };
   };
+};
+type Bacheca = {
+  squadra: string;
+  conteggi: Partial<Record<Famiglia, Record<Livello, number>>>;
+  prime: Partial<Record<Famiglia, Record<Livello, number>>>;
+  specialista: Record<string, Record<Livello, [number, number]>>;
+  prime_assolute: number; totale: number;
 };
 type Onori = {
   eventi: Evento[];
-  bacheca: {
-    squadra: string;
-    conteggi: Partial<Record<Famiglia, Record<Livello, number>>>;
-    prime: Partial<Record<Famiglia, Record<Livello, number>>>;
-    prime_assolute: number; totale: number;
-  }[];
+  bacheca: Bacheca[];
   soglie: {
     ranking: number[]; collezione: number[]; specialista: number[]; podio: number[];
-    scalata: number[]; qualificazione: number[];
+    scalata: number[]; qualificazione: number[]; serie_vittorie: number[]; serie_imbattibilita: number[];
   };
+  specialista_competizioni: string[];
 };
 
 const FAMIGLIE: Famiglia[] = [
   "stagione", "ranking", "podio", "imbattibile", "scalata", "collezione", "specialista", "qualificazione",
+  "serie_vittorie", "serie_imbattibilita",
+];
+/** Colonne della bacheca: le due serie stanno insieme (la forma le distingue). */
+const COLONNE: { titolo: string; famiglie: Famiglia[] }[] = [
+  ...FAMIGLIE.filter((f) => !f.startsWith("serie_")).map((f) => ({ titolo: "", famiglie: [f] })),
+  { titolo: "Serie", famiglie: ["serie_vittorie", "serie_imbattibilita"] },
 ];
 const LIVELLI: Livello[] = ["bronzo", "argento", "oro", "diamante"];
 const NOME_FAMIGLIA: Record<Famiglia, string> = {
@@ -108,7 +119,10 @@ const NOME_FAMIGLIA: Record<Famiglia, string> = {
   imbattibile: "Imbattibile",
   scalata: "Scalata",
   qualificazione: "Qualificazioni alla Cup",
+  serie_vittorie: "Vittorie di fila",
+  serie_imbattibilita: "Serie senza sconfitte",
 };
+const titoloColonna = (c: { titolo: string; famiglie: Famiglia[] }) => c.titolo || NOME_FAMIGLIA[c.famiglie[0]];
 
 function regole(f: Famiglia, s: Onori["soglie"]): string[] {
   const p = "delle 4 principali";
@@ -128,6 +142,8 @@ function regole(f: Famiglia, s: Onori["soglie"]): string[] {
   if (f === "scalata") return s.scalata.map((x) => `+${x} posizioni nel ranking rispetto alla stagione prima`);
   if (f === "qualificazione") return s.qualificazione.map((x) => `${x} partecipazioni alla ${nomeComp("cup")}`);
   if (f === "collezione") return s.collezione.map((x) => (x === 1 ? "ognuna delle 6 coppe almeno una volta" : `ognuna delle 6 coppe almeno ${x} volte`));
+  if (f === "serie_vittorie") return s.serie_vittorie.map((x) => `${x} vittorie di fila, in tutte le competizioni`);
+  if (f === "serie_imbattibilita") return s.serie_imbattibilita.map((x) => `${x} partite di fila senza sconfitte`);
   return s.specialista.map((x) => `${x} titoli nella stessa competizione`);
 }
 
@@ -141,11 +157,34 @@ function descrizione(e: Evento): string {
   if (e.famiglia === "scalata") return `Dal ${d.da}° al ${d.a}° posto del ranking (+${(d.da ?? 0) - (d.a ?? 0)})`;
   if (e.famiglia === "qualificazione") return `${d.qualificazioni}ª partecipazione alla ${nomeComp("cup")}`;
   if (e.famiglia === "collezione") return d.volte === 1 ? "Ha vinto tutte e 6 le coppe" : `Tutte e 6 le coppe almeno ${d.volte} volte`;
+  if (e.famiglia === "serie_vittorie" || e.famiglia === "serie_imbattibilita") {
+    const cosa = e.famiglia === "serie_vittorie" ? "vittorie di fila" : "partite senza sconfitte";
+    const da = d.inizio, a = d.fine;
+    const periodo = da && a ? (da.stagione === a.stagione ? S(da.stagione) : `${S(da.stagione)}–${S(a.stagione)}`) : "";
+    return `${d.partite} ${cosa} (${periodo}${d.aperta ? ", ancora aperta" : ""})`;
+  }
   return `${d.titoli} titoli in ${nomeComp(d.competizione ?? "")}`;
 }
 
 const titoloMedaglia = (e: Evento) =>
   `${NOME_FAMIGLIA[e.famiglia]} – ${NOME_LIVELLO[e.livello]}${e.prima_assoluta ? " (prima assoluta)" : ""}`;
+
+/** Le medaglie di un livello in bacheca: prima le prime assolute (con il cerchio), poi le altre. */
+function pezzi(f: Famiglia, lv: Livello, tot: number, prime: number, nome: string, chiave: string,
+  extra: { sigla?: string; nastro?: string } = {}) {
+  return [
+    prime > 0 && (
+      <span key={`${chiave}p`} className="flex items-center text-xs text-amber-200">
+        <Medaglia famiglia={f} livello={lv} anello titolo={`${nome} (prima assoluta)`} {...extra} />×{prime}
+      </span>
+    ),
+    tot - prime > 0 && (
+      <span key={chiave} className="flex items-center text-xs text-slate-300">
+        <Medaglia famiglia={f} livello={lv} titolo={nome} {...extra} />×{tot - prime}
+      </span>
+    ),
+  ];
+}
 
 function SezioneOnorificenze({ onori }: { onori: Onori }) {
   const perStagione = new Map<number, Evento[]>();
@@ -153,9 +192,9 @@ function SezioneOnorificenze({ onori }: { onori: Onori }) {
   return (
     <Sezione
       titolo="Onorificenze"
-      sotto="Bronzo, argento, oro e diamante: un premio a parte, che non dà Star Points. In una stagione si riceve un solo livello per famiglia. La prima squadra a ottenere un livello (per lo specialista, in ciascuna competizione) riceve la medaglia grande; a pari merito, tutte. Coppe principali: League, Cup, Kings e Champions; le 6 coppe: le principali, la SuperCup e la Cup of 8/10."
+      sotto="Bronzo, argento, oro e diamante: un premio a parte, che non dà Star Points. In una stagione si riceve un solo livello per famiglia. La prima squadra a ottenere un livello (per lo specialista, in ciascuna competizione) riceve la medaglia grande; a pari merito, tutte. Coppe principali: League, Cup, Kings e Champions; le 6 coppe: le principali, la SuperCup e la Cup of 8/10. Serie: in tutte le competizioni, nell'ordine del calendario; ogni livello una sola volta per squadra."
     >
-      <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-4">
         {FAMIGLIE.map((f) => (
           <div key={f} className="rounded-xl border border-slate-700 p-3">
             <h4 className="text-sm font-semibold text-slate-200 mb-2">{NOME_FAMIGLIA[f]}</h4>
@@ -163,12 +202,24 @@ function SezioneOnorificenze({ onori }: { onori: Onori }) {
               {regole(f, onori.soglie).map((r, i) => (
                 <li key={i} className="flex items-center gap-2 text-xs text-slate-300">
                   <span className="shrink-0">
-                    <Medaglia famiglia={f} livello={LIVELLI[i]} sigla={et("GCC")} titolo={NOME_LIVELLO[LIVELLI[i]]} />
+                    <Medaglia famiglia={f} livello={LIVELLI[i]} sigla={f === "specialista" ? "★" : undefined}
+                      titolo={NOME_LIVELLO[LIVELLI[i]]} />
                   </span>
                   <span><b>{NOME_LIVELLO[LIVELLI[i]]}</b>: {r}</span>
                 </li>
               ))}
             </ul>
+            {f === "specialista" && (
+              <div className="mt-2">
+                <p className="text-xs text-slate-400 mb-1">Uno scudo per competizione:</p>
+                <div className="flex flex-wrap gap-1">
+                  {onori.specialista_competizioni.map((c) => (
+                    <Medaglia key={c} famiglia="specialista" livello="oro" sigla={SIGLA_COMP[c]}
+                      nastro={NASTRO_COMPETIZIONE[c]} titolo={nomeComp(c)} />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -186,7 +237,8 @@ function SezioneOnorificenze({ onori }: { onori: Onori }) {
                   <div key={i} className="flex items-center gap-2">
                     <span className="shrink-0">
                       <Medaglia famiglia={e.famiglia} livello={e.livello} grande={e.prima_assoluta}
-                        sigla={SIGLA_COMP[e.dettaglio.competizione ?? ""]} titolo={titoloMedaglia(e)} />
+                        sigla={SIGLA_COMP[e.dettaglio.competizione ?? ""]} titolo={titoloMedaglia(e)}
+                        nastro={e.famiglia === "specialista" ? NASTRO_COMPETIZIONE[e.dettaglio.competizione ?? ""] : undefined} />
                     </span>
                     <div className="text-sm">
                       <div className="font-semibold text-white">{e.squadra}</div>
@@ -204,28 +256,21 @@ function SezioneOnorificenze({ onori }: { onori: Onori }) {
 
       <Tabella
         titolo="Bacheca (con il cerchio dorato: prime assolute)"
-        intestazioni={["Squadra", ...FAMIGLIE.map((f) => NOME_FAMIGLIA[f]), "Prime assolute"]}
+        intestazioni={["Squadra", ...COLONNE.map(titoloColonna), "Prime assolute"]}
         righe={onori.bacheca.map((b) => [
           b.squadra,
-          ...FAMIGLIE.map((f) => (
+          ...COLONNE.map((col) => (
             <span className="flex flex-wrap gap-1">
-              {LIVELLI.flatMap((lv) => {
-                const tot = b.conteggi[f]?.[lv] ?? 0;
-                const prime = b.prime[f]?.[lv] ?? 0;
-                const nome = `${NOME_FAMIGLIA[f]} – ${NOME_LIVELLO[lv]}`;
-                return [
-                  prime > 0 && (
-                    <span key={`${lv}p`} className="flex items-center text-xs text-amber-200">
-                      <Medaglia famiglia={f} livello={lv} anello titolo={`${nome} (prima assoluta)`} />×{prime}
-                    </span>
-                  ),
-                  tot - prime > 0 && (
-                    <span key={lv} className="flex items-center text-xs text-slate-300">
-                      <Medaglia famiglia={f} livello={lv} titolo={nome} />×{tot - prime}
-                    </span>
-                  ),
-                ];
-              })}
+              {col.famiglie.flatMap((f) =>
+                f === "specialista"
+                  ? Object.entries(b.specialista).flatMap(([c, livelli]) =>
+                      LIVELLI.flatMap((lv) =>
+                        pezzi(f, lv, livelli[lv][0], livelli[lv][1], `${NOME_FAMIGLIA[f]} ${nomeComp(c)} – ${NOME_LIVELLO[lv]}`,
+                          `${c}${lv}`, { sigla: SIGLA_COMP[c], nastro: NASTRO_COMPETIZIONE[c] })))
+                  : LIVELLI.flatMap((lv) =>
+                      pezzi(f, lv, b.conteggi[f]?.[lv] ?? 0, b.prime[f]?.[lv] ?? 0,
+                        `${NOME_FAMIGLIA[f]} – ${NOME_LIVELLO[lv]}`, `${f}${lv}`)),
+              )}
             </span>
           )),
           b.prime_assolute,

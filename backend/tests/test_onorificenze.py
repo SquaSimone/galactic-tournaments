@@ -184,6 +184,7 @@ def test_endpoint_senza_la_stagione_sotto_test(mondo, monkeypatch):
     monkeypatch.setattr(O, "SOGLIE_RANKING", [0.0, 101.0, 102.0, 103.0])   # tutti bronzo nel ranking
     monkeypatch.setattr(O, "SOGLIE_PODIO", [1, 101, 102, 103])             # bronzo a ogni serie che comincia
     monkeypatch.setattr(O, "SOGLIE_QUALIFICAZIONE", [1, 101, 102, 103])    # bronzo alla prima Cup
+    monkeypatch.setitem(O.SOGLIE_SERIE, "serie_imbattibilita", [1, 101, 102, 103])  # ogni squadra con una partita non persa
     ultima = max(db.stagioni_presenti())
     tutte = main.get_onorificenze()
     assert tutte["stagioni"] == db.stagioni_presenti() and tutte["esclusa_dalla_stagione"] is None
@@ -208,5 +209,61 @@ def test_endpoint_senza_la_stagione_sotto_test(mondo, monkeypatch):
     cup = df[df["Competizione"].isin(["cup of 8", "cup of 10"])]
     assert {e["squadra"] for e in tutte["eventi"] if e["famiglia"] == "qualificazione"} == \
         set(cup["squadra_casa"]) | set(cup["squadra_trasferta"])
-    assert [e for e in tutte["eventi"] if e["stagione"] < ultima and e["famiglia"] != "ranking"] == \
-        [e for e in cieca["eventi"] if e["famiglia"] != "ranking"]
+    # le serie che proseguono nella stagione esclusa cambiano lunghezza: fuori dal confronto
+    stabili = lambda e: e["famiglia"] != "ranking" and not e["famiglia"].startswith("serie_")
+    assert [e for e in tutte["eventi"] if e["stagione"] < ultima and stabili(e)] == \
+        [e for e in cieca["eventi"] if stabili(e)]
+    # serie: con la soglia a 1, ogni squadra che ha giocato prende il bronzo senza sconfitte
+    assert tutte["stagioni_senza_calendario"] == []
+    assert {e["squadra"] for e in tutte["eventi"] if e["famiglia"] == "serie_imbattibilita"} == \
+        set(df["squadra_casa"]) | set(df["squadra_trasferta"])
+    assert tutte["specialista_competizioni"][-1] == "galactic silver cup"
+
+
+def _seq(esiti, s=1, t0=1):
+    """Partite di A contro avversari diversi: V vittoria, P pari, R pari vinto ai rigori, S sconfitta."""
+    ris = {"V": "2-0", "P": "1-1", "R": "1-1 (5-4)", "S": "0-1"}
+    return [(s, t0 + i, {"squadra_casa": "A", "squadra_trasferta": f"X{i}", "risultato": ris[e]}) for i, e in enumerate(esiti)]
+
+
+def _serie(ev, famiglia="serie_vittorie"):
+    return [(e["stagione"], e["livello"], e["dettaglio"]["partite"], e["prima_assoluta"]) for e in ev
+            if e["famiglia"] == famiglia and e["squadra"] == "A"]
+
+
+def test_serie_ogni_livello_una_volta_sola(monkeypatch):
+    monkeypatch.setitem(O.SOGLIE_SERIE, "serie_vittorie", [3, 5, 7, 20])
+    seq = (_seq("VVVS", s=1) + _seq("VVVVVS", s=2) + _seq("VVVS", s=3)         # bronzo, argento, poi niente
+           + _seq("VVVVVVVS", s=4) + _seq("VVVVVVVVS", s=5))                   # oro (8), poi niente
+    assert _serie(O.calcola({}, {}, sequenza=seq)) == [(1, "bronzo", 3, True), (2, "argento", 5, True),
+                                                       (4, "oro", 7, True)]
+    # l'oro preso per primo lascia argento e bronzo da prendere; una serie lunga dà il più alto che manca
+    seq = _seq("VVVVVVVS", s=1) + _seq("VVVVVVVVS", s=2) + _seq("VVVS", s=3) + _seq("VVVVS", s=4)
+    assert _serie(O.calcola({}, {}, sequenza=seq)) == [(1, "oro", 7, True), (2, "argento", 8, True),
+                                                       (3, "bronzo", 3, True)]
+
+
+def test_serie_stagione_della_soglia_e_rigori(monkeypatch):
+    monkeypatch.setitem(O.SOGLIE_SERIE, "serie_vittorie", [3, 5, 7, 20])
+    monkeypatch.setitem(O.SOGLIE_SERIE, "serie_imbattibilita", [4, 6, 8, 20])
+    # a cavallo fra due stagioni: l'argento (5) arriva nella S2
+    seq = _seq("SVVV", s=1) + _seq("VVS", s=2)
+    ev = O.calcola({}, {}, sequenza=seq)
+    e = next(x for x in ev if x["famiglia"] == "serie_vittorie")
+    assert (e["stagione"], e["livello"], e["dettaglio"]["partite"]) == (2, "argento", 5)
+    assert e["dettaglio"]["inizio"] == {"stagione": 1, "turno": 2} and e["dettaglio"]["fine"] == {"stagione": 2, "turno": 2}
+    # il pari vinto ai rigori ferma le vittorie ma non l'imbattibilità; l'ultima serie è ancora aperta
+    seq = _seq("VVRVVVPV")
+    ev = O.calcola({}, {}, sequenza=seq)
+    assert _serie(ev) == [(1, "bronzo", 3, True)]
+    imb = [e for e in ev if e["famiglia"] == "serie_imbattibilita"]
+    assert [(e["livello"], e["dettaglio"]["partite"], e["dettaglio"]["aperta"]) for e in imb] == [("oro", 8, True)]
+
+
+def test_bacheca_specialista_per_competizione():
+    v = {s: {SIL: "A", L: "A" if s <= 5 else "B"} for s in range(1, 11)}
+    a = next(x for x in O.bacheca(O.calcola(v, {})) if x["squadra"] == "A")
+    assert a["specialista"][SIL]["bronzo"] == [1, 1] and a["specialista"][SIL]["argento"] == [1, 1]
+    assert a["specialista"][L]["bronzo"] == [1, 1]
+    b = next(x for x in O.bacheca(O.calcola(v, {})) if x["squadra"] == "B")
+    assert b["specialista"][L]["bronzo"] == [1, 0]                # seconda a 5 titoli in League

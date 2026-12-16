@@ -3,7 +3,8 @@
 import { useId } from "react";
 
 export type Famiglia =
-  | "stagione" | "ranking" | "collezione" | "specialista" | "podio" | "imbattibile" | "scalata" | "qualificazione";
+  | "stagione" | "ranking" | "collezione" | "specialista" | "podio" | "imbattibile" | "scalata" | "qualificazione"
+  | "serie_vittorie" | "serie_imbattibilita";
 export type Livello = "bronzo" | "argento" | "oro" | "diamante";
 
 const METALLO: Record<Livello, [string, string, string]> = {
@@ -22,6 +23,19 @@ const NASTRO: Record<Famiglia, string> = {
   imbattibile: "#1d4ed8",
   scalata: "#65a30d",
   qualificazione: "#c026d3",
+  serie_vittorie: "#ca8a04",
+  serie_imbattibilita: "#0f766e",
+};
+
+/** Colore del nastro dello specialista, una competizione per colore. */
+export const NASTRO_COMPETIZIONE: Record<string, string> = {
+  "galactic league": "#2563eb",
+  "galactic cup": "#16a34a",
+  "Kings League": "#9333ea",
+  "galactic champions cup": "#0ea5e9",
+  "intergalactic supercup": "#f59e0b",
+  cup: "#db2777",
+  "galactic silver cup": "#94a3b8",
 };
 
 function ottagono(cx: number, cy: number, r: number) {
@@ -52,9 +66,11 @@ function esagono(cx: number, cy: number, r: number) {
 
 /** `grande`: prima assoluta nell'albo (più grande, con il cerchio e il bagliore);
  *  `anello`: solo il cerchio, alla dimensione normale (prima assoluta in bacheca). */
-export function Medaglia({ famiglia, livello, grande = false, anello = false, sigla, titolo }: {
+export function Medaglia({ famiglia, livello, grande = false, anello = false, sigla, titolo, nastro }: {
   famiglia: Famiglia; livello: Livello; grande?: boolean; anello?: boolean; sigla?: string; titolo?: string;
+  nastro?: string;
 }) {
+  const coloreNastro = nastro ?? NASTRO[famiglia];
   const id = useId().replace(/:/g, "");
   const [chiaro, medio, scuro] = METALLO[livello];
   const lato = grande ? 64 : 42;
@@ -72,8 +88,8 @@ export function Medaglia({ famiglia, livello, grande = false, anello = false, si
         </linearGradient>
       </defs>
       {/* nastro */}
-      <polygon points="20,0 30,0 34,26 26,30" fill={NASTRO[famiglia]} />
-      <polygon points="44,0 34,0 30,26 38,30" fill={NASTRO[famiglia]} opacity="0.8" />
+      <polygon points="20,0 30,0 34,26 26,30" fill={coloreNastro} />
+      <polygon points="44,0 34,0 30,26 38,30" fill={coloreNastro} opacity="0.8" />
       {(grande || anello) && (
         <circle cx={cx} cy={cy} r="29" fill="none" stroke={grande ? chiaro : "#fcd34d"}
           strokeWidth={grande ? 1.5 : 2.5} strokeDasharray={grande ? "3 2" : undefined} />
@@ -155,6 +171,23 @@ export function Medaglia({ famiglia, livello, grande = false, anello = false, si
           <rect x={cx - 7} y={cy + 10} width="14" height="4" rx="1" fill={scuro} opacity="0.7" />
           <path d={`M${cx - 10} ${cy - 10} q-6 0 -5 5 q1 5 6 5 M${cx + 10} ${cy - 10} q6 0 5 5 q-1 5 -6 5`}
             fill="none" stroke={scuro} strokeWidth="1.6" opacity="0.7" />
+        </g>
+      )}
+      {famiglia === "serie_vittorie" && (
+        <g>
+          {/* disco con un fulmine: una vittoria dietro l'altra */}
+          <circle cx={cx} cy={cy} r="22" fill={g} stroke={scuro} strokeWidth="1.5" />
+          <polygon points={`${cx + 4},${cy - 16} ${cx - 9},${cy + 2} ${cx - 1},${cy + 2} ${cx - 4},${cy + 16} ${cx + 9},${cy - 3} ${cx + 1},${cy - 3}`}
+            fill={scuro} opacity="0.75" stroke={chiaro} strokeWidth="0.8" strokeLinejoin="round" />
+        </g>
+      )}
+      {famiglia === "serie_imbattibilita" && (
+        <g>
+          {/* quadrato arrotondato con una catena: nessun anello si spezza */}
+          <rect x={cx - 22} y={cy - 22} width="44" height="44" rx="14" fill={g} stroke={scuro} strokeWidth="1.5" />
+          {[-10, 0, 10].map((dx) => (
+            <ellipse key={dx} cx={cx + dx} cy={cy} rx="7.5" ry="5" fill="none" stroke={scuro} strokeWidth="3" opacity="0.75" />
+          ))}
         </g>
       )}
       {livello === "diamante" && (

@@ -15,7 +15,15 @@ Famiglie:
                partite di League vinte (un solo livello per stagione);
 - scalata:     posizioni guadagnate nel ranking rispetto alla stagione prima
                (un solo livello per stagione);
-- qualificazione: in carriera, N partecipazioni alla Cup of 8/10.
+- qualificazione: in carriera, N partecipazioni alla Cup of 8/10;
+- serie_vittorie, serie_imbattibilita: vittorie di fila e partite senza
+               sconfitte su tutte le competizioni, nell'ordine del calendario
+               (src/calendario.py), anche a cavallo fra due stagioni. Ogni livello
+               una sola volta per squadra: una serie dà il livello più alto fra
+               quelli che raggiunge e che la squadra non ha ancora (chi prende
+               l'oro può prendere ancora bronzo, argento e diamante). La medaglia
+               è della stagione in cui la serie tocca quella soglia; una serie
+               ancora aperta può salire di livello.
 Le onorificenze non danno Star Points: sono un premio a parte.
 Le 4 principali sono League, Cup, Kings e Champions; le 6 coppe sono le 4
 principali, la SuperCup e la Cup of 8/10. La Galactic Silver Cup non entra in
@@ -45,6 +53,10 @@ SOGLIE_SPECIALISTA = [5, 10, 20, 50]               # titoli nella stessa competi
 SOGLIE_PODIO = [3, 5, 8, 12]                       # stagioni di fila fra le prime 3
 SOGLIE_SCALATA = [10, 12, 15, 20]                  # posizioni guadagnate in una stagione
 SOGLIE_QUALIFICAZIONE = [3, 7, 15, 30]             # partecipazioni alla Cup of 8/10
+SOGLIE_SERIE = {
+    "serie_vittorie": [9, 12, 16, 25],             # vittorie di fila, tutte le competizioni
+    "serie_imbattibilita": [13, 18, 25, 35],       # partite senza sconfitte, tutte le competizioni
+}
 
 LEAGUE = "galactic league"
 CUP = ("cup of 8", "cup of 10")
@@ -126,12 +138,14 @@ def calcola(vincitori: Mapping[int, Mapping[str, Optional[str]]],
             percentuali: Mapping[int, Mapping[str, float]],
             posizioni: Optional[Mapping[int, Mapping[str, int]]] = None,
             league: Optional[Mapping[int, Mapping[str, Mapping]]] = None,
-            cup: Optional[Mapping[int, set]] = None) -> list[dict]:
+            cup: Optional[Mapping[int, set]] = None,
+            sequenza: Optional[Iterable[tuple[int, int, Mapping]]] = None) -> list[dict]:
     """Tutte le onorificenze in ordine di stagione. `vincitori`: {stagione:
     {competizione: squadra}}; `percentuali`: {stagione: {squadra: %}};
     `posizioni`: {stagione: {squadra: posizione nel ranking}}; `league`: da
-    riepilogo_league; `cup`: da partecipanti_cup. Una stagione senza posizioni
-    interrompe le serie sul podio e non conta per la scalata."""
+    riepilogo_league; `cup`: da partecipanti_cup; `sequenza`: (stagione, turno,
+    partita) nell'ordine del calendario, per le serie. Una stagione senza
+    posizioni interrompe le serie sul podio e non conta per la scalata."""
     posizioni, league, cup = posizioni or {}, league or {}, cup or {}
     eventi: list[dict] = []
     titoli: dict[str, Counter] = defaultdict(Counter)
@@ -199,7 +213,44 @@ def calcola(vincitori: Mapping[int, Mapping[str, Optional[str]]],
                     eventi.append({"stagione": s, "squadra": q, "famiglia": "collezione", "livello": LIVELLI[i],
                                    "dettaglio": {"volte": SOGLIE_COLLEZIONE[i]}})
                 collezione[q] = lv
+    eventi += eventi_serie(sequenza or [])
+    eventi.sort(key=lambda e: e["stagione"])        # stabile: dentro la stagione l'ordine resta
     _segna_prime(eventi)
+    return eventi
+
+
+def eventi_serie(sequenza: Iterable[tuple[int, int, Mapping]]) -> list[dict]:
+    """Onorificenze delle serie su tutte le competizioni. `sequenza`:
+    (stagione, turno, partita) nell'ordine del calendario. Una partita decisa ai
+    rigori non è una vittoria, ma non interrompe l'imbattibilità."""
+    per: dict[str, list] = defaultdict(list)
+    for s, t, r in sequenza:
+        if (p := punteggio(r["risultato"])) is None:
+            continue
+        for q, gf, gs in ((r["squadra_casa"], p[0], p[1]), (r["squadra_trasferta"], p[1], p[0])):
+            per[q].append(("V" if gf > gs else "S" if gf < gs else "P", s, t))
+    eventi = []
+    for famiglia, dentro in (("serie_vittorie", lambda e: e == "V"), ("serie_imbattibilita", lambda e: e != "S")):
+        soglie = SOGLIE_SERIE[famiglia]
+        for q in sorted(per):
+            esiti, presi, inizio = per[q], set(), None
+            for i, x in enumerate(esiti + [None]):
+                if x is not None and dentro(x[0]):
+                    inizio = i if inizio is None else inizio
+                    continue
+                if inizio is not None:
+                    n = i - inizio
+                    nuovi = [lv for lv, soglia in enumerate(soglie) if soglia <= n and lv not in presi]
+                    if nuovi:
+                        lv = nuovi[-1]
+                        presi.add(lv)
+                        tocca = esiti[inizio + soglie[lv] - 1]
+                        a, b = esiti[inizio], esiti[i - 1]
+                        eventi.append({"stagione": tocca[1], "squadra": q, "famiglia": famiglia, "livello": LIVELLI[lv],
+                                       "dettaglio": {"partite": n, "soglia": soglie[lv], "aperta": x is None,
+                                                     "inizio": {"stagione": a[1], "turno": a[2]},
+                                                     "fine": {"stagione": b[1], "turno": b[2]}}})
+                inizio = None
     return eventi
 
 
@@ -215,15 +266,21 @@ def _segna_prime(eventi: list[dict]) -> None:
 
 def bacheca(eventi: list[dict]) -> list[dict]:
     """Per squadra: quante onorificenze per famiglia e livello (`conteggi`), di
-    cui quante prime assolute (`prime`), e i totali."""
+    cui quante prime assolute (`prime`); per lo specialista anche per
+    competizione (`specialista`: {competizione: {livello: [quante, prime]}});
+    e i totali."""
     per: dict[str, dict] = {}
     for e in eventi:
-        b = per.setdefault(e["squadra"], {"squadra": e["squadra"], "conteggi": {}, "prime": {},
+        b = per.setdefault(e["squadra"], {"squadra": e["squadra"], "conteggi": {}, "prime": {}, "specialista": {},
                                           "prime_assolute": 0, "totale": 0})
         fam = b["conteggi"].setdefault(e["famiglia"], {lv: 0 for lv in LIVELLI})
         fam[e["livello"]] += 1
         prime = b["prime"].setdefault(e["famiglia"], {lv: 0 for lv in LIVELLI})
         prime[e["livello"]] += e["prima_assoluta"]
+        if e["famiglia"] == "specialista":
+            c = b["specialista"].setdefault(e["dettaglio"]["competizione"], {lv: [0, 0] for lv in LIVELLI})
+            c[e["livello"]][0] += 1
+            c[e["livello"]][1] += e["prima_assoluta"]
         b["prime_assolute"] += e["prima_assoluta"]
         b["totale"] += 1
     peso = {lv: 10 ** i for i, lv in enumerate(LIVELLI)}

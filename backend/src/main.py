@@ -4102,12 +4102,11 @@ def get_curiosita():
     }
 
 
-def _serie_calendario(df, stagioni: list[int]) -> dict:
-    """Serie su tutte le competizioni nell'ordine del calendario (src/calendario.py).
-    Una stagione che il calendario non sa ordinare (per esempio un girone a metà)
-    si salta e si dice quale."""
+def _sequenza_calendario(df, stagioni: list[int]) -> tuple[list, list[int]]:
+    """(stagione, turno, partita) di tutte le partite nell'ordine del calendario
+    (src/calendario.py), e le stagioni che il calendario non sa ordinare (per
+    esempio con un girone a metà), che si saltano."""
     from src import calendario as CAL
-    from src import curiosita as C
     sequenza, senza = [], []
     ordinato = df.sort_values(["stagione", "ordine", "id"])
     for s in stagioni:
@@ -4117,6 +4116,13 @@ def _serie_calendario(df, stagioni: list[int]) -> dict:
             senza.append(s)
             continue
         sequenza += [(s, t, r) for t, r in turni]
+    return sequenza, senza
+
+
+def _serie_calendario(df, stagioni: list[int]) -> dict:
+    """Serie su tutte le competizioni nell'ordine del calendario."""
+    from src import curiosita as C
+    sequenza, senza = _sequenza_calendario(df, stagioni)
     return {"serie_tutte": C.serie_tutte(sequenza), "stagioni_senza_calendario": senza}
 
 
@@ -4139,9 +4145,11 @@ def get_onorificenze():
             percentuali[s] = {r["SQUADRA"]: float(r["PERCENTUALE"]) for r in righe}
             posizioni[s] = {r["SQUADRA"]: int(r["POSIZIONE"]) for r in righe}
     df = leggi_partite()
-    partite = df[df["stagione"].isin(stagioni)].to_dict("records")
+    df = df[df["stagione"].isin(stagioni)]
+    partite = df.to_dict("records")
+    sequenza, senza = _sequenza_calendario(df, stagioni)
     eventi = O.calcola(vincitori, percentuali, posizioni,
-                       O.riepilogo_league(partite), O.partecipanti_cup(partite))
+                       O.riepilogo_league(partite), O.partecipanti_cup(partite), sequenza)
     return {
         "stagioni": stagioni,
         "esclusa_dalla_stagione": limite,
@@ -4149,7 +4157,9 @@ def get_onorificenze():
         "bacheca": O.bacheca(eventi),
         "soglie": {"ranking": O.SOGLIE_RANKING, "collezione": O.SOGLIE_COLLEZIONE,
                    "specialista": O.SOGLIE_SPECIALISTA, "podio": O.SOGLIE_PODIO,
-                   "scalata": O.SOGLIE_SCALATA, "qualificazione": O.SOGLIE_QUALIFICAZIONE},
+                   "scalata": O.SOGLIE_SCALATA, "qualificazione": O.SOGLIE_QUALIFICAZIONE, **O.SOGLIE_SERIE},
+        "specialista_competizioni": O.SPECIALISTA_COMPETIZIONI,
+        "stagioni_senza_calendario": senza,
     }
 
 
