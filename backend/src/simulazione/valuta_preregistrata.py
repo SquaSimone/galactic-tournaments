@@ -47,8 +47,9 @@ import src.db as db
 from src.simulazione import servizio
 from src.simulazione.congiunta import NESSUNO, VERSIONE_FORMA, Contesto
 from src.simulazione.congiunta import GARA_SECCA, RITORNO
-from src.simulazione.dati import (VERSIONE_PARSER, carica_partite, fase_a_punti, giornata_andata,
-                                  profondita_turno, regola_supplementari, rotazione_formazioni)
+from src.simulazione.dati import (VERSIONE_PARSER, _riga_canonica, carica_partite, fase_a_punti,
+                                  giornata_andata, profondita_turno, regola_supplementari,
+                                  rotazione_formazioni)
 from src.squadre import RegistroSquadre
 from src.simulazione.dinamico import forma_rotazione
 from src.simulazione.motore import P_RIGORI_CASA, SOGLIA_BORDO
@@ -746,7 +747,11 @@ def calendario_potenza(stagione: int, integra: int | None = None) -> Calendario:
     prendono dalla stagione `integra`, come approssimazione."""
     reg = RegistroSquadre.da_file()
     df = db.leggi_partite_per_stima()
-    righe = [r for r in df.to_dict("records") if int(r["stagione"]) == stagione]
+    # Ordine canonico (come carica_partite): il Monte Carlo assegna le
+    # estrazioni alle partite in quest'ordine, che così dipende solo dal
+    # contenuto delle righe e non dagli id (che cambiano se un turno si rigenera).
+    tutte = sorted(df.to_dict("records"), key=_riga_canonica)
+    righe = [r for r in tutte if int(r["stagione"]) == stagione]
 
     def da_riga(r):
         return PartitaCalendario(int(r["stagione"]), str(r["Competizione"]), str(r["giornata"]),
@@ -755,7 +760,7 @@ def calendario_potenza(stagione: int, integra: int | None = None) -> Calendario:
     partite = [da_riga(r) for r in righe]
     if integra is not None:
         presenti = {(p.competizione, p.giornata) for p in partite}
-        altre = [r for r in df.to_dict("records") if int(r["stagione"]) == integra
+        altre = [r for r in tutte if int(r["stagione"]) == integra
                  and (str(r["Competizione"]), str(r["giornata"])) not in presenti]
         partite += [da_riga(r) for r in altre]
     if not partite:
