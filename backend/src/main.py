@@ -4069,6 +4069,38 @@ def get_h2h(squadra: str, avversaria: str):
     return {"squadra": squadra, "avversaria": avversaria, "partite": partite}
 
 
+@app.get("/api/curiosita")
+def get_curiosita():
+    """Record e curiosità (src/curiosita.py) sulle stagioni prima di quella
+    sotto test: mentre l'autore scrive una stagione, la scheda non la mostra."""
+    from src import curiosita as C
+    from src.db import stagione_sotto_test
+    sotto = stagione_sotto_test()
+    limite = sotto["stagione"] if sotto else None
+    stagioni = [s for s in stagioni_presenti() if limite is None or s < limite]
+    df = leggi_partite()
+    if limite is not None:
+        df = df[df["stagione"] < limite]
+    righe = df.to_dict("records")
+    rl = _RankingLettura()
+    vincitori = {s: rl.vincitori(s) for s in stagioni}
+    posizioni = {}
+    for s in stagioni:
+        df_r = rl.ordinato(s)
+        if df_r is not None:
+            posizioni[s] = {r["SQUADRA"]: int(r["POSIZIONE"]) for r in df_r.to_dict("records")}
+    return {
+        "stagioni": stagioni,
+        "esclusa_dalla_stagione": limite,
+        "record": C.record_partite(righe),
+        "dinastie": C.dinastie(vincitori),
+        "finali": C.finali(righe, COMPETIZIONE_FINALI),
+        "rivalita": C.rivalita(righe),
+        "ranking": C.ranking(posizioni),
+        "serie_league": C.serie_league(righe),
+    }
+
+
 @app.get("/api/albo-oro")
 def get_albo_oro():
     """

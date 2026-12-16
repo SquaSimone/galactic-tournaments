@@ -5,11 +5,12 @@ import Competizioni from "./pages/Competizioni";
 import Cumulate from "./pages/Cumulate";
 import StoricoCompetizioni from "./pages/StoricoCompetizioni";
 import AlboOro from "./pages/AlboOro";
+import Curiosita from "./pages/Curiosita";
 import Pannello from "./pages/Pannello";
 import { progetto } from "./nomi";
 import { InterruttoreNomi } from "./components/NomiPersonalizzati";
 
-type TabKey = "import" | "genera" | "competizioni" | "cumulate" | "storico" | "albo-oro" | "pannello";
+type TabKey = "import" | "genera" | "competizioni" | "cumulate" | "storico" | "albo-oro" | "record" | "pannello";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "import", label: "Importa Stagione" },
@@ -18,6 +19,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "cumulate", label: "Statistiche Cumulate" },
   { key: "storico", label: "Competizioni" },
   { key: "albo-oro", label: "Albo d'Oro" },
+  { key: "record", label: "Record" },
   { key: "pannello", label: "Pannello forze" },
 ];
 
@@ -64,6 +66,7 @@ function App() {
         {activeTab === "cumulate" && <Cumulate />}
         {activeTab === "storico" && <StoricoCompetizioni />}
         {activeTab === "albo-oro" && <AlboOro />}
+        {activeTab === "record" && <Curiosita />}
         {activeTab === "pannello" && <Pannello />}
       </main>
     </div>
