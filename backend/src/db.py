@@ -314,6 +314,20 @@ def stagioni_presenti() -> list[int]:
         return [row[0] for row in result]
 
 
+def impronta_partite() -> tuple | None:
+    """Impronta del contenuto di tutta la tabella `partite` (ogni colonna di
+    ogni riga), per riusare fra richieste i calcoli che dipendono solo dalle
+    partite: cambia con qualunque inserimento, modifica o cancellazione, da
+    qualunque programma. (motore, md5) su Postgres; None altrove (nessun riuso)."""
+    with _connessione() as conn:
+        if conn.dialect.name != "postgresql":
+            return None
+        md5 = conn.execute(text(
+            "SELECT count(*), md5(coalesce(string_agg(p::text, chr(10) ORDER BY p.id), '')) FROM partite p"
+        )).fetchone()
+        return (id(conn.engine), md5[0], md5[1])
+
+
 def sostituisci_partite_competizione(
     righe: list[dict], stagione: int, competizione: str, giornate: list[str]
 ) -> int:

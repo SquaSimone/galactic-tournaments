@@ -24,6 +24,16 @@ CAMPIONE = REPO / "sample-data" / "sample-all-seasons.json"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def _memoria_ranking_spenta(monkeypatch):
+    """La memoria dei ranking fra richieste resta spenta nei test: molti
+    sostituiscono funzioni del ranking o cambiano DB a metà test. I test della
+    memoria (test_memoria_ranking) la riaccendono."""
+    import src.main as main
+    monkeypatch.setattr(main, "MEMORIA_RANKING_ATTIVA", False)
+    main._MEMORIA_RANKING.svuota()
+
+
 @pytest.fixture(scope="session")
 def registro() -> RegistroSquadre:
     return RegistroSquadre.da_file()

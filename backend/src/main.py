@@ -3273,13 +3273,60 @@ def _calcola_star_points(trofei: dict, medaglie: dict) -> float:
     return round(tot, 2)
 
 
+MEMORIA_RANKING_ATTIVA = True       # i test la spengono (conftest), salvo i suoi
+
+
+class _MemoriaRanking:
+    """Ranking stagionali già calcolati, riusati FRA le richieste di lettura.
+
+    Ogni valore è legato all'impronta del contenuto di tutta la tabella
+    `partite` (db.impronta_partite): una scrittura qualsiasi, anche da fuori
+    dall'app, cambia l'impronta e i valori vecchi non si usano più. Si tengono
+    le ultime due impronte (una richiesta può leggere dentro una transazione di
+    scrittura mentre un'altra legge i dati confermati). Chi legge riceve una
+    copia: nessuno può modificare ciò che è in memoria.
+    """
+
+    GENERAZIONI = 2
+
+    def __init__(self):
+        import threading
+        from collections import OrderedDict
+        self._lock = threading.Lock()
+        self._gen: "OrderedDict[tuple, dict]" = OrderedDict()
+
+    def svuota(self) -> None:
+        with self._lock:
+            self._gen.clear()
+
+    def prendi(self, impronta, chiave, calcola):
+        if impronta is None:
+            return calcola()
+        with self._lock:
+            valori = self._gen.get(impronta)
+            if valori is not None and chiave in valori:
+                return copy.deepcopy(valori[chiave])
+        valore = calcola()
+        with self._lock:
+            valori = self._gen.setdefault(impronta, {})
+            self._gen.move_to_end(impronta)
+            while len(self._gen) > self.GENERAZIONI:
+                self._gen.popitem(last=False)
+            valori[chiave] = copy.deepcopy(valore)
+        return valore
+
+
+_MEMORIA_RANKING = _MemoriaRanking()
+
+
 class _RankingLettura:
     """Ranking stagionali calcolati una volta sola dentro UNA richiesta di
     lettura (albo d'oro, storico Cup e SuperCup, cumulato squadre e squadra),
     che altrimenti ricalcolerebbero lo stesso ranking decine di volte.
 
-    Vive quanto la richiesta: nessuno stato condiviso fra richieste, quindi
-    niente dati vecchi dopo una scrittura. Le regole non sono replicate qui:
+    Fra una richiesta e l'altra i ranking passano da _MEMORIA_RANKING, legata
+    all'impronta delle partite letta all'inizio della richiesta: dopo una
+    scrittura si ricalcola tutto. Le regole non sono replicate qui:
     il ranking ufficiale è _calcola_ranking_stagione con lo spareggio delle
     terze di _cumulato_tiebreak_map (come /api/ranking e i sorteggi), il
     cumulato è _cumulato_da_ranking (come /api/ranking/cumulato).
@@ -3291,18 +3338,25 @@ class _RankingLettura:
         self._ordinato: dict[int, object] = {}
         self._vincitori: dict[int, dict] = {}
         self._cumulato: dict[int, dict] = {}
+        from src.db import impronta_partite
+        self._impronta = impronta_partite() if MEMORIA_RANKING_ATTIVA else None
+
+    def _memoria(self, chiave, calcola):
+        return _MEMORIA_RANKING.prendi(self._impronta, chiave, calcola)
 
     def base(self, s: int):
         """(df_ranking, df_ranking_max) senza spareggio cumulato delle terze:
         serve solo come addendo del cumulato (vedi _cumulato_da_ranking)."""
         if s not in self._base:
-            self._base[s] = _calcola_ranking_stagione(s)
+            self._base[s] = self._memoria(("base", s), lambda: _calcola_ranking_stagione(s))
         return self._base[s]
 
     def ufficiale(self, s: int):
         """(df_ranking, df_ranking_max) nella versione ufficiale, come /api/ranking."""
         if s not in self._ufficiale:
-            self._ufficiale[s] = _calcola_ranking_stagione(s, _cumulato_tiebreak_map(s, self.cumulato))
+            self._ufficiale[s] = self._memoria(
+                ("ufficiale", s),
+                lambda: _calcola_ranking_stagione(s, _cumulato_tiebreak_map(s, self.cumulato)))
         return self._ufficiale[s]
 
     def ordinato(self, s: int):
@@ -3329,8 +3383,12 @@ class _RankingLettura:
 
     def vincitori(self, s: int) -> dict:
         if s not in self._vincitori:
-            self._vincitori[s] = _vincitori_competizioni(s)
+            self._vincitori[s] = self._memoria(("vincitori", s), lambda: _vincitori_competizioni(s))
         return self._vincitori[s]
+
+    def vps(self, s: int, squadra: str) -> dict:
+        """V/P/S della squadra nella stagione (_vps_squadra_stagione), dalla memoria."""
+        return self._memoria(("vps", s, squadra), lambda: _vps_squadra_stagione(s, squadra))
 
     def cumulato(self, stagione: int) -> dict:
         """Come get_ranking_cumulato(stagione), dai ranking già calcolati.
@@ -3444,7 +3502,7 @@ def get_cumulato_squadra(nome: str):
     rl = _RankingLettura()
     rows = []
     for s in stagioni:
-        vps = _vps_squadra_stagione(s, nome)
+        vps = rl.vps(s, nome)
 
         pts = None
         pos = None
