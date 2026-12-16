@@ -1657,6 +1657,87 @@ CHAMPIONS_THIRDS_TABLE = {
     ("C", "D", "E", "F"): ("F", "E", "D", "C"),
 }
 
+# Gironi a 4 di sola andata (Fase 2 della Champions, gironi della Silver Cup):
+# 3 giornate da 2 partite, posizioni 0-3 = fasce 1-4, ogni squadra gioca una
+# volta per giornata. Lo scontro fra 1ª e 2ª fascia cade in giornate diverse a
+# seconda del girone, come nei sorteggi veri: un terzo dei gironi alla prima
+# giornata, un terzo alla seconda, un terzo all'ultima.
+# Coppie (casa, trasferta): il campo è neutro, ma chi sta a sinistra fa da
+# "casa" figurativa. Ogni squadra 2 volte a sinistra e 1 a destra o viceversa:
+# 1ª e 3ª fascia 2 volte, 2ª e 4ª una (il minimo possibile di due volte di fila
+# dallo stesso lato; la 1ª fascia comincia a sinistra). Nei gironi con lo
+# stesso scenario metà usano il calendario ribaltato (1ª e 3ª una volta, 2ª e
+# 4ª due).
+GIRONE4_SCENARI = [
+    [[(0, 1), (2, 3)], [(0, 2), (1, 3)], [(3, 0), (2, 1)]],   # 1ª–2ª alla prima giornata
+    [[(0, 2), (3, 1)], [(1, 0), (2, 3)], [(0, 3), (2, 1)]],   # 1ª–2ª alla seconda
+    [[(0, 2), (1, 3)], [(3, 0), (2, 1)], [(0, 1), (2, 3)]],   # 1ª–2ª all'ultima
+]
+
+
+def _scenari_gironi4(n_gironi: int, rng) -> list[list[tuple[int, int]]]:
+    """Per ognuno degli `n_gironi` (multiplo di 3) la sequenza delle 6 partite
+    (casa, trasferta): i tre scenari in parti uguali, assegnati ai gironi a
+    sorte; per ogni scenario metà dei gironi col calendario ribaltato (con un
+    girone solo per scenario, a sorte)."""
+    k = len(GIRONE4_SCENARI)
+    per_scenario = n_gironi // k
+    ribalta = {}
+    for s in range(k):
+        primo = rng.random() < 0.5
+        flag = [(i % 2 == 1) != primo for i in range(per_scenario)]
+        rng.shuffle(flag)
+        ribalta[s] = flag
+    scelte = [s for s in range(k) for _ in range(per_scenario)]
+    rng.shuffle(scelte)
+    usati = {s: 0 for s in range(k)}
+    out = []
+    for s in scelte:
+        inverti = ribalta[s][usati[s]]
+        usati[s] += 1
+        out.append([(b, a) if inverti else (a, b) for giornata in GIRONE4_SCENARI[s] for a, b in giornata])
+    return out
+
+
+def ordina_gironi_a_giornate(righe: list[dict]) -> list[dict]:
+    """Solo per mostrare le partite: nei gironi a 4 squadre (6 o 12 partite,
+    ogni coppia lo stesso numero di volte) raggruppa le partite per giornata,
+    cioè a coppie in cui ogni squadra gioca una volta. Con 4 squadre le giornate
+    possibili sono tre e la coppia di una partita determina la sua giornata
+    (con l'andata e il ritorno, la prima o la seconda volta che si incontrano).
+    Le giornate seguono l'ordine in cui compaiono; un girone già a giornate
+    resta identico. Nessun dato cambia: i gironi passati tornano leggibili."""
+    gruppi: dict = {}
+    for i, r in enumerate(righe):
+        gruppi.setdefault((r.get("stagione"), r.get("Competizione"), r.get("giornata")), []).append(i)
+    out = list(righe)
+    for idx in gruppi.values():
+        partite = [(righe[i]["squadra_casa"], righe[i]["squadra_trasferta"]) for i in idx]
+        squadre = sorted({q for p in partite for q in p})
+        coppie = [frozenset(p) for p in partite]
+        if len(squadre) != 4 or len(partite) not in (6, 12) or any(len(c) != 2 for c in coppie):
+            continue
+        volte = len(partite) // 6
+        if any(coppie.count(c) != volte for c in set(coppie)) or len(set(coppie)) != 6:
+            continue
+        a = squadre[0]
+        visti: dict = {}
+        chiavi = []
+        for c in coppie:
+            # la giornata si riconosce dalla coppia che contiene la prima squadra
+            altra = next(iter(c - {a})) if a in c else next(q for q in squadre[1:] if q not in c)
+            k = visti.get(c, 0)
+            visti[c] = k + 1
+            chiavi.append((altra, k))
+        primo = {}
+        for pos, k in enumerate(chiavi):
+            primo.setdefault(k, pos)
+        nuovo = sorted(range(len(idx)), key=lambda pos: (primo[chiavi[pos]], pos))
+        for dove, pos in zip(idx, nuovo):
+            out[dove] = righe[idx[pos]]
+    return out
+
+
 # Round-robin a 6 (metodo del cerchio), posizioni 0-5.
 _RR6_ROUNDS = [
     [(0, 5), (1, 4), (2, 3)],
@@ -1797,12 +1878,12 @@ def _genera_champions_fase2(stagione: int, df, rng) -> list:
     fasce = [firsts, seconds, rest[:6], rest[6:]]  # fascia 1,2,3,4
 
     gironi = _draw_champions_fase2(fasce, origin, rng)
+    sequenze = _scenari_gironi4(len(gironi), rng)
     rows = []
     for g, teams4 in enumerate(gironi):
         girone = f"Fase 2 - Girone {chr(65 + g)}"
-        # round robin singolo (4 squadre → 6 partite), gara secca campo neutro
-        pairs = [(i, j) for i in range(4) for j in range(i + 1, 4)]
-        for ordine, (i, j) in enumerate(pairs):
+        # round robin singolo (4 squadre → 6 partite in 3 giornate), gara secca campo neutro
+        for ordine, (i, j) in enumerate(sequenze[g]):
             rows.append({
                 "giornata": girone,
                 "squadra_casa": teams4[i],
@@ -2076,12 +2157,12 @@ def _genera_silver_gironi(stagione: int, df, rng) -> list:
     elim.sort(key=lambda t: cum_pos[t])                 # migliori (cumulato) per prime
     fasce = [list(elim[f * 3:(f + 1) * 3]) for f in range(4)]
     gironi = _sorteggia_gironi_silver(fasce, origine, rng)
+    sequenze = _scenari_gironi4(len(estrattore.SILVER_GIRONI), rng)
     rows = []
     for g, girone in enumerate(estrattore.SILVER_GIRONI):
         teams4 = gironi[g]                              # una squadra per fascia
-        # girone all'italiana di sola andata (4 squadre → 6 partite), gare secche in campo neutro
-        pairs = [(i, j) for i in range(4) for j in range(i + 1, 4)]
-        for ordine, (i, j) in enumerate(pairs):
+        # girone all'italiana di sola andata (4 squadre → 6 partite in 3 giornate), gare secche in campo neutro
+        for ordine, (i, j) in enumerate(sequenze[g]):
             rows.append(_riga_silver(girone, teams4[i], teams4[j], ordine))
     return rows
 
@@ -2919,7 +3000,7 @@ def get_partite(stagione: int, competizione: Optional[str] = None):
             else:
                 row[k] = v
         cleaned.append(row)
-    return {"stagione": stagione, "competizione": competizione, "partite": cleaned}
+    return {"stagione": stagione, "competizione": competizione, "partite": ordina_gironi_a_giornate(cleaned)}
 
 
 def _df_to_records(df: pd.DataFrame) -> list:
