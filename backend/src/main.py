@@ -4101,6 +4101,39 @@ def get_curiosita():
     }
 
 
+@app.get("/api/onorificenze")
+def get_onorificenze():
+    """Onorificenze (src/onorificenze.py) sulle stagioni prima di quella sotto
+    test, con la bacheca per squadra e le soglie in uso."""
+    from src import onorificenze as O
+    from src.db import stagione_sotto_test
+    sotto = stagione_sotto_test()
+    limite = sotto["stagione"] if sotto else None
+    stagioni = [s for s in stagioni_presenti() if limite is None or s < limite]
+    rl = _RankingLettura()
+    vincitori = {s: rl.vincitori(s) for s in stagioni}
+    percentuali, posizioni = {}, {}
+    for s in stagioni:
+        df_r = rl.ordinato(s)
+        if df_r is not None:
+            righe = df_r.to_dict("records")
+            percentuali[s] = {r["SQUADRA"]: float(r["PERCENTUALE"]) for r in righe}
+            posizioni[s] = {r["SQUADRA"]: int(r["POSIZIONE"]) for r in righe}
+    df = leggi_partite()
+    partite = df[df["stagione"].isin(stagioni)].to_dict("records")
+    eventi = O.calcola(vincitori, percentuali, posizioni,
+                       O.riepilogo_league(partite), O.partecipanti_cup(partite))
+    return {
+        "stagioni": stagioni,
+        "esclusa_dalla_stagione": limite,
+        "eventi": eventi,
+        "bacheca": O.bacheca(eventi),
+        "soglie": {"ranking": O.SOGLIE_RANKING, "collezione": O.SOGLIE_COLLEZIONE,
+                   "specialista": O.SOGLIE_SPECIALISTA, "podio": O.SOGLIE_PODIO,
+                   "scalata": O.SOGLIE_SCALATA, "qualificazione": O.SOGLIE_QUALIFICAZIONE},
+    }
+
+
 @app.get("/api/albo-oro")
 def get_albo_oro():
     """

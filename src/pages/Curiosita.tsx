@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { comp, et, testo } from "../nomi";
+import { Medaglia, NOME_LIVELLO, type Famiglia, type Livello } from "../components/Medaglia";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3004/api";
 
@@ -40,6 +41,164 @@ const NOME_COMP: Record<string, string> = {
   cup: testo("Cup of 8 / 10"),
 };
 const nomeComp = (k: string) => NOME_COMP[k] ?? testo(k);
+
+const SIGLA_COMP: Record<string, string> = {
+  "galactic league": et("GL"),
+  "galactic cup": et("GC"),
+  "Kings League": et("GKL"),
+  "galactic champions cup": et("GCC"),
+  "intergalactic supercup": et("ISC"),
+  "galactic silver cup": et("SIL"),
+  cup: et("C8/10"),
+};
+
+// ── Onorificenze ─────────────────────────────────────────────────────────────
+
+type Evento = {
+  stagione: number; squadra: string; famiglia: Famiglia; livello: Livello; prima_assoluta: boolean;
+  dettaglio: {
+    coppe?: string[]; percentuale?: number; volte?: number; competizione?: string; titoli?: number;
+    stagioni_di_fila?: number; dal?: number;
+    vinte?: number; pari?: number; campione?: boolean; da?: number; a?: number; qualificazioni?: number;
+  };
+};
+type Onori = {
+  eventi: Evento[];
+  bacheca: { squadra: string; conteggi: Partial<Record<Famiglia, Record<Livello, number>>>; prime_assolute: number; totale: number }[];
+  soglie: {
+    ranking: number[]; collezione: number[]; specialista: number[]; podio: number[];
+    scalata: number[]; qualificazione: number[];
+  };
+};
+
+const FAMIGLIE: Famiglia[] = [
+  "stagione", "ranking", "podio", "imbattibile", "scalata", "collezione", "specialista", "qualificazione",
+];
+const LIVELLI: Livello[] = ["bronzo", "argento", "oro", "diamante"];
+const NOME_FAMIGLIA: Record<Famiglia, string> = {
+  stagione: "Stagione da record",
+  ranking: "Ranking",
+  collezione: "Collezione",
+  specialista: "Specialista",
+  podio: "Sempre sul podio",
+  imbattibile: "Imbattibile",
+  scalata: "Scalata",
+  qualificazione: "Qualificazioni alla Cup",
+};
+
+function regole(f: Famiglia, s: Onori["soglie"]): string[] {
+  const p = "delle 4 principali";
+  if (f === "stagione")
+    return [`almeno 2 ${p}`, `almeno 3 coppe, di cui 2 ${p}`, `almeno 4 coppe, di cui 3 ${p}`, "tutte e 6 le coppe"];
+  if (f === "ranking") return s.ranking.map((x) => `almeno il ${x}% nel ranking`);
+  if (f === "podio") return s.podio.map((x) => `${x} stagioni di fila fra le prime 3 del ranking`);
+  if (f === "imbattibile") {
+    const l = nomeComp("galactic league");
+    return [
+      `nessuna sconfitta in tutta la ${l} (Play Off compreso), arrivando almeno agli ottavi`,
+      `imbattuta e campione della ${l}`,
+      "imbattuta e campione, con tutte le giornate vinte",
+      `campione vincendo tutte le partite della ${l}`,
+    ];
+  }
+  if (f === "scalata") return s.scalata.map((x) => `+${x} posizioni nel ranking rispetto alla stagione prima`);
+  if (f === "qualificazione") return s.qualificazione.map((x) => `${x} partecipazioni alla ${nomeComp("cup")}`);
+  if (f === "collezione") return s.collezione.map((x) => (x === 1 ? "ognuna delle 6 coppe almeno una volta" : `ognuna delle 6 coppe almeno ${x} volte`));
+  return s.specialista.map((x) => `${x} titoli nella stessa competizione`);
+}
+
+function descrizione(e: Evento): string {
+  const d = e.dettaglio;
+  if (e.famiglia === "stagione") return `Vince ${(d.coppe ?? []).map(nomeComp).join(", ")}`;
+  if (e.famiglia === "ranking") return `${d.percentuale}% nel ranking stagionale`;
+  if (e.famiglia === "podio") return `${d.stagioni_di_fila} stagioni di fila sul podio del ranking (${S(d.dal ?? 0)}–${S(e.stagione)})`;
+  if (e.famiglia === "imbattibile")
+    return `${nomeComp("galactic league")} senza sconfitte: ${d.vinte} vittorie e ${d.pari} pareggi${d.campione ? ", campione" : ""}`;
+  if (e.famiglia === "scalata") return `Dal ${d.da}° al ${d.a}° posto del ranking (+${(d.da ?? 0) - (d.a ?? 0)})`;
+  if (e.famiglia === "qualificazione") return `${d.qualificazioni}ª partecipazione alla ${nomeComp("cup")}`;
+  if (e.famiglia === "collezione") return d.volte === 1 ? "Ha vinto tutte e 6 le coppe" : `Tutte e 6 le coppe almeno ${d.volte} volte`;
+  return `${d.titoli} titoli in ${nomeComp(d.competizione ?? "")}`;
+}
+
+const titoloMedaglia = (e: Evento) =>
+  `${NOME_FAMIGLIA[e.famiglia]} – ${NOME_LIVELLO[e.livello]}${e.prima_assoluta ? " (prima assoluta)" : ""}`;
+
+function SezioneOnorificenze({ onori }: { onori: Onori }) {
+  const perStagione = new Map<number, Evento[]>();
+  for (const e of onori.eventi) perStagione.set(e.stagione, [...(perStagione.get(e.stagione) ?? []), e]);
+  return (
+    <Sezione
+      titolo="Onorificenze"
+      sotto="Bronzo, argento, oro e diamante: un premio a parte, che non dà Star Points. In una stagione si riceve un solo livello per famiglia. La prima squadra a ottenere un livello (per lo specialista, in ciascuna competizione) riceve la medaglia grande; a pari merito, tutte. Coppe principali: League, Cup, Kings e Champions; le 6 coppe: le principali, la SuperCup e la Cup of 8/10."
+    >
+      <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {FAMIGLIE.map((f) => (
+          <div key={f} className="rounded-xl border border-slate-700 p-3">
+            <h4 className="text-sm font-semibold text-slate-200 mb-2">{NOME_FAMIGLIA[f]}</h4>
+            <ul className="space-y-1">
+              {regole(f, onori.soglie).map((r, i) => (
+                <li key={i} className="flex items-center gap-2 text-xs text-slate-300">
+                  <span className="shrink-0">
+                    <Medaglia famiglia={f} livello={LIVELLI[i]} sigla={et("GCC")} titolo={NOME_LIVELLO[LIVELLI[i]]} />
+                  </span>
+                  <span><b>{NOME_LIVELLO[LIVELLI[i]]}</b>: {r}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      <h4 className="text-sm font-semibold text-slate-200 pt-2">Albo delle onorificenze</h4>
+      {onori.eventi.length === 0 ? (
+        <p className="text-sm text-slate-400 italic">Ancora nessuna onorificenza.</p>
+      ) : (
+        <div className="space-y-3">
+          {[...perStagione.entries()].map(([s, es]) => (
+            <div key={s} className="flex gap-4 items-start border-b border-slate-800 pb-3 last:border-0">
+              <span className="w-10 shrink-0 text-slate-400 font-semibold pt-3">{S(s)}</span>
+              <div className="flex flex-wrap gap-4">
+                {es.map((e, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="shrink-0">
+                      <Medaglia famiglia={e.famiglia} livello={e.livello} grande={e.prima_assoluta}
+                        sigla={SIGLA_COMP[e.dettaglio.competizione ?? ""]} titolo={titoloMedaglia(e)} />
+                    </span>
+                    <div className="text-sm">
+                      <div className="font-semibold text-white">{e.squadra}</div>
+                      <div className="text-xs text-slate-300">{NOME_FAMIGLIA[e.famiglia]} · {NOME_LIVELLO[e.livello]}
+                        {e.prima_assoluta && <span className="text-amber-300"> · prima assoluta</span>}</div>
+                      <div className="text-xs text-slate-400">{descrizione(e)}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Tabella
+        titolo="Bacheca"
+        intestazioni={["Squadra", ...FAMIGLIE.map((f) => NOME_FAMIGLIA[f]), "Prime assolute"]}
+        righe={onori.bacheca.map((b) => [
+          b.squadra,
+          ...FAMIGLIE.map((f) => (
+            <span className="flex gap-1">
+              {LIVELLI.filter((lv) => (b.conteggi[f]?.[lv] ?? 0) > 0).map((lv) => (
+                <span key={lv} className="flex items-center text-xs text-slate-300">
+                  <Medaglia famiglia={f} livello={lv} titolo={`${NOME_FAMIGLIA[f]} – ${NOME_LIVELLO[lv]}`} />
+                  ×{b.conteggi[f]![lv]}
+                </span>
+              ))}
+            </span>
+          )),
+          b.prime_assolute,
+        ])}
+      />
+    </Sezione>
+  );
+}
 
 function Sezione({ titolo, sotto, children }: { titolo: string; sotto?: string; children: ReactNode }) {
   return (
@@ -94,12 +253,17 @@ const righePartite = (ps: Partita[], mostraComp = true) =>
 export default function Curiosita() {
   const [dati, setDati] = useState<Dati | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
+  const [onori, setOnori] = useState<Onori | null>(null);
 
   useEffect(() => {
     fetch(`${API_URL}/curiosita`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then(setDati)
       .catch((e) => setErrore(String(e.message ?? e)));
+    fetch(`${API_URL}/onorificenze`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then(setOnori)
+      .catch(() => setOnori(null));
   }, []);
 
   if (errore) return <p className="text-rose-300">Errore nel caricamento: {errore}</p>;
@@ -119,6 +283,8 @@ export default function Curiosita() {
           {" "}Il risultato è quello finale (dopo gli eventuali supplementari).
         </p>
       </header>
+
+      {onori && <SezioneOnorificenze onori={onori} />}
 
       <div className="grid lg:grid-cols-2 gap-6">
         <Sezione titolo="Vittorie più larghe">
