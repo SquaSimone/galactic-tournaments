@@ -246,7 +246,16 @@ in `congelamenti` (id 4, stesso SHA-256). Stima 7, impronta
 `4b13f52423ceb23272a280261a83fe2b0c2f4cb0d34bcbe23b0202221d8b3bf9`, 1000
 estrazioni, seme 20261120. Codice: commit `87278d4`, senza modifiche non
 committate. Committato e pubblicato subito, prima di ogni risultato, come da
-regola della sezione 9.
+regola della sezione 9: commit `cabd1e5`, 18/12/2026 10:27:54 (+01:00).
+
+**Allegato degli attesi, versione definitiva** (congelamento id 4, calendario
+al congelamento più 188 partite della S15 per i turni non ancora generati;
+calcolato prima di ogni risultato, con il DB ricontrollato dopo il calcolo:
+436 righe della S16, nessun risultato): stesso file,
+`docs/preregistrazione/s16-attesi-sigillati.md`, SHA-256
+`fa48fdbac2df9ea2e762a5bc7212920e89b4f2e9dc46864183a77e85be9f113e`, nello
+stesso commit di questa nota. Dopo questo commit Simone riceve la conferma e
+può scrivere la S16.
 
 Da compilare al congelamento: impronta della stima 7, commit del codice,
 SHA-256 del file di congelamento e dell'allegato (provvisorio e definitivo),
