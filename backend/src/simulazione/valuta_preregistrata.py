@@ -60,9 +60,13 @@ from src.simulazione.persistenza import distribuzione_corrente, stima_da_record
 # s15-1 (congelamenti dalla S15): la stessa deriva del simulatore,
 # servizio.passo_assi (richiamo e σ per asse, spec 10.17bis), con i parametri
 # scritti nel congelamento.
+# s16-1 (docs/preregistrazione-s16.md): stessa predittiva della s15-1; test
+# principale sui pareggi al 90' (unilaterale), una sola popolazione con la
+# Silver Cup compresa.
 PROTOCOLLO_S13 = "preregistrazione-s13-1"
-VERSIONE_PROTOCOLLO = "preregistrazione-s15-1"
-PROTOCOLLI = (PROTOCOLLO_S13, VERSIONE_PROTOCOLLO)
+PROTOCOLLO_S15 = "preregistrazione-s15-1"
+VERSIONE_PROTOCOLLO = "preregistrazione-s16-1"
+PROTOCOLLI = (PROTOCOLLO_S13, PROTOCOLLO_S15, VERSIONE_PROTOCOLLO)
 
 
 def passo_deriva(cong: dict, att_b: np.ndarray, dif_b: np.ndarray, z: np.ndarray):
@@ -278,7 +282,9 @@ def _q_parita_supplementari(r_et, kappa, lc, lt) -> np.ndarray:
 
 
 def predittiva(cal: Calendario, cong: dict, rec: dict, r: int | None = None, seme: int | None = None,
-               alternative: bool = False) -> dict:
+               alternative: bool = False, pareggi: tuple = ()) -> dict:
+    """`pareggi`: fattori f delle alternative di potenza del protocollo s16-1
+    (diagonale della tabella al 90' moltiplicata per f, poi rinormalizzata)."""
     stima = stima_da_record(rec)
     modello, d = distribuzione_corrente(rec)
     modello = modello.con_cursori(**{"t_conteggi": 1.0, "t_scarto": 1.0, "t_eliminazioni": 1.0})
@@ -287,6 +293,7 @@ def predittiva(cal: Calendario, cong: dict, rec: dict, r: int | None = None, sem
     attenua = np.ones((Y, Y))
     for a, b in ((2, 0), (0, 2), (3, 1), (1, 3)):
         attenua[a, b] = ATTENUAZIONE
+    diagonale = np.eye(Y, dtype=bool)
     r_et, kappa = d["supplementari"]["r"], d["supplementari"]["kappa_tie"]
     lv = cong["livello"]
     r = r or cong["estrazioni"]
@@ -312,6 +319,8 @@ def predittiva(cal: Calendario, cong: dict, rec: dict, r: int | None = None, sem
     sim_x, sim_y, sim_et, sim_pen = [], [], [], []
     medie_sim = []                                                    # E[gol] per estrazione
     sim_alt = {"poisson": ([], []), "attenuata": ([], [])}
+    for f in pareggi:
+        sim_alt[_nome_pareggi(f)] = ([], [])
     thetas = stima.estrai(rng, r)
     K = len(stima.squadre)
 
@@ -360,6 +369,12 @@ def predittiva(cal: Calendario, cong: dict, rec: dict, r: int | None = None, sem
                 for _ in range(stag):
                     x, y = _estrai(rng, T)
                     sim_alt[nome][0].append(x); sim_alt[nome][1].append(y)
+        for f in pareggi:
+            TD = TM * np.where(diagonale, f, 1.0)
+            TD /= TD.sum(axis=(1, 2), keepdims=True)
+            for _ in range(stag):
+                x, y = _estrai(rng, TD)
+                sim_alt[_nome_pareggi(f)][0].append(x); sim_alt[_nome_pareggi(f)][1].append(y)
 
     for k in mix:
         mix[k] /= r
@@ -369,6 +384,10 @@ def predittiva(cal: Calendario, cong: dict, rec: dict, r: int | None = None, sem
             "medie_gol_estrazioni": np.array(medie_sim), "r": r,
             "sim_alt": {k: (np.array(a), np.array(b)) for k, (a, b) in sim_alt.items() if a},
             "condizionate": _condizionate(mix["M"])}
+
+
+def _nome_pareggi(f: float) -> str:
+    return f"pareggi x{f:g}"
 
 
 def _estrai(rng, T):
@@ -560,8 +579,10 @@ def _potenza_tabella(pred, valuta, sim) -> dict:
     return out
 
 
-def report(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alternative: bool = False) -> dict:
-    pred = predittiva(cal, cong, rec, r, alternative=alternative)
+def report(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alternative: bool = False,
+           pred: dict | None = None) -> dict:
+    if pred is None:
+        pred = predittiva(cal, cong, rec, r, alternative=alternative)
     P = cal.partite
     if cal.osservate:
         valuta = np.array([p.risultato.novanta_osservato for p in P])
@@ -617,8 +638,9 @@ def report(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alterna
         out["tabella_punteggi"]["potenza"] = _potenza_tabella(pred, valuta, sim)
     if oss is not None:
         out["logscore_M_osservato"] = oss["logscore_M"]
-    if cong["protocollo"] != PROTOCOLLO_S13:
+    if cong["protocollo"] == PROTOCOLLO_S15:
         out["ipotesi_sigillate"] = _ipotesi(pred, valuta, oss_xy)
+    out["_valuta"], out["_oss_xy"] = valuta, oss_xy        # per report_s16; _pulito li toglie
     return out
 
 
@@ -665,6 +687,15 @@ def _descrittivo(rep_: dict) -> dict:
     return rep_
 
 
+def _pulito(rep_: dict) -> dict:
+    """Toglie i campi interni (_valuta, _oss_xy) prima di scrivere il report."""
+    rep_.pop("_valuta", None); rep_.pop("_oss_xy", None)
+    for v in rep_.values():
+        if isinstance(v, dict):
+            _pulito(v)
+    return rep_
+
+
 def report_s15(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alternative: bool = False) -> dict:
     """Test principale sulle competizioni di S13 e S14 (Silver Cup esclusa);
     Silver Cup a parte, solo descrittiva; sensibilità su tutte le partite,
@@ -684,6 +715,95 @@ def report_s15(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alt
         principale["silver_cup"] = None
         principale["ipotesi_sigillate"] = report(cal, cong, rec, r)["ipotesi_sigillate"]
     return principale
+
+
+# ── Protocollo s16-1: test principale sui pareggi al 90' ────────────────────
+SOGLIA_CONFERMA = 0.05
+SEMI_ROBUSTEZZA = (16001, 16002, 16003, 16004, 16005)
+
+
+def _conteggio(X, Yy, maschera, quale: str) -> np.ndarray:
+    if quale == "pareggi":
+        c = X == Yy
+    else:                                                  # "2-1": 2-1 o 1-2
+        c = ((X == 2) & (Yy == 1)) | ((X == 1) & (Yy == 2))
+    return (c & maschera).sum(axis=-1)
+
+
+def _test_unilaterale(pred: dict, maschera: np.ndarray, oss_xy, quale: str, verso: str) -> dict:
+    """Conteggio al 90' sulle partite in `maschera`, contro le stagioni
+    simulate dalla predittiva. verso "minore": p = quota di simulate con
+    conteggio ≤ osservato; "maggiore": ≥. Potenza contro le alternative in
+    pred["sim_alt"], con la stessa regola (p < 0,05)."""
+    X, Yy = pred["sim"][0], pred["sim"][1]
+    nulla = _conteggio(X, Yy, maschera[None, :], quale)
+    q = 5 if verso == "minore" else 95
+    out = {"statistica": "pareggi al 90'" if quale == "pareggi" else "2-1 o 1-2 al 90'",
+           "direzione": verso, "partite": int(maschera.sum()),
+           "media_attesa": float(nulla.mean()), "mediana_attesa": float(np.median(nulla)),
+           "quantile_unilaterale_5": float(np.percentile(nulla, q)),
+           "intervallo_95": [float(np.percentile(nulla, 2.5)), float(np.percentile(nulla, 97.5))],
+           "regola": "confermata se p unilaterale < 0,05 (p = quota di stagioni simulate con conteggio "
+                     + ("≤" if verso == "minore" else "≥") + " osservato)"}
+
+    def p_di(o):
+        o = np.asarray(o)[..., None]
+        return np.mean(nulla <= o, axis=-1) if verso == "minore" else np.mean(nulla >= o, axis=-1)
+
+    potenza = {}
+    for nome, (Xa, Ya) in pred.get("sim_alt", {}).items():
+        ca = _conteggio(Xa, Ya, maschera[None, :], quale)
+        potenza[nome] = {"potenza": float(np.mean(p_di(ca) < SOGLIA_CONFERMA)), "mediana": float(np.median(ca))}
+    if potenza:
+        out["potenza"] = potenza
+    if oss_xy is not None:
+        o = int(_conteggio(oss_xy[0], oss_xy[1], maschera, quale))
+        p = float(p_di(o))
+        out.update({"osservato": o, "p_unilaterale": p, "confermata": bool(p < SOGLIA_CONFERMA)})
+    return out
+
+
+def report_s16(cal: Calendario, cong: dict, rec: dict, r: int | None = None, alternative: bool = False,
+               seme: int | None = None, pareggi: tuple = ()) -> dict:
+    """Una sola popolazione: tutte le partite con il 90' noto, Silver Cup
+    compresa. Test principale: meno pareggi al 90' (unilaterale, p < 0,05).
+    Metriche di controllo sulla stessa popolazione. Secondarie, che non
+    decidono: pareggi e forma senza Silver Cup, 2-1 verso l'alto, Silver Cup
+    da sola."""
+    pred = predittiva(cal, cong, rec, r, seme=seme, alternative=alternative, pareggi=pareggi)
+    out = report(cal, cong, rec, r, alternative, pred=pred)
+    valuta, oss_xy = out["_valuta"], out["_oss_xy"]
+    out["forma_condizionata_al_totale"]["test"] = "metrica di controllo (soglia al 5%)"
+    out["popolazione"] = "tutte le partite della stagione con il 90' noto, Galactic Silver Cup compresa"
+    out["test_principale"] = _test_unilaterale(pred, valuta, oss_xy, "pareggi", "minore")
+    senza = valuta & np.array([p.competizione != SILVER for p in cal.partite], bool)
+    sec = {"pareggi_senza_silver_cup": _test_unilaterale(pred, senza, oss_xy, "pareggi", "minore"),
+           "forma_senza_silver_cup": _blocco_forma(pred, senza, oss_xy),     # confrontabile con S13–S15
+           "due_a_uno": _test_unilaterale(pred, valuta, oss_xy, "2-1", "maggiore")}
+    for v in sec.values():
+        v.pop("potenza", None)
+        for k in ("confermata", "fallimento"):
+            if k in v:
+                v[k] = None                                # secondaria: riportata, non decide
+        v["nota"] = "secondaria: riportata, non decide"
+    sec["forma_senza_silver_cup"]["test"] = "secondaria, come il test principale di S13–S15"
+    silver = [p for p in cal.partite if p.competizione == SILVER]
+    sec["silver_cup"] = (_descrittivo(report(_sotto_calendario(cal, lambda p: p.competizione == SILVER),
+                                             cong, rec, r)) if silver else None)
+    out["secondarie"] = sec
+    if seme is not None:
+        out["seme"] = seme
+    return _pulito(out)
+
+
+def esiti_decisivi(rep_: dict) -> dict:
+    """Solo le decisioni, per la tabella di robustezza (sezione 7 del protocollo)."""
+    m = rep_["metriche"]
+    return {"test_principale_confermato": rep_["test_principale"].get("confermata"),
+            "p_test_principale": rep_["test_principale"].get("p_unilaterale"),
+            **{f"{k}_fallimento": m[k].get("fallimento") for k in
+               ("gol_90", "logscore_M_meno_A", "logscore_M_meno_B", "dss_A_meno_M", "dss_B_meno_M")},
+            "forma_fallimento": rep_["forma_condizionata_al_totale"].get("fallimento")}
 
 
 # ── Scomposizione del livello atteso ─────────────────────────────────────────
@@ -771,13 +891,14 @@ def calendario_potenza(stagione: int, integra: int | None = None) -> Calendario:
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("comando", choices=["congela", "potenza", "valuta", "livello"])
+    ap.add_argument("comando", choices=["congela", "potenza", "valuta", "livello", "robustezza"])
     ap.add_argument("--stagione", type=int, required=True)
     ap.add_argument("--file", type=Path, required=True)
     ap.add_argument("--calendario", type=int, help="potenza/livello: stagione di cui usare gli abbinamenti")
     ap.add_argument("--integra", type=int, help="potenza/livello: stagione da cui prendere i turni non ancora generati")
     ap.add_argument("--estrazioni", type=int)
     ap.add_argument("--uscita", type=Path)
+    ap.add_argument("--pareggi", type=str, help="potenza (s16-1): fattori delle alternative, es. 0.85,0.9")
     a = ap.parse_args(argv)
     if a.comando == "congela":
         if a.file.exists():
@@ -792,16 +913,26 @@ def main(argv=None):
         print("ATTENZIONE: lo script di valutazione è cambiato dopo il congelamento", file=sys.stderr)
     if a.comando in ("potenza", "livello"):
         cal = calendario_potenza(a.calendario, a.integra)
-    else:
+    else:                                              # valuta, robustezza
         if a.stagione != cong["stagione"]:
             raise SystemExit("la stagione non è quella congelata")
         cal = _calendario(a.stagione, osservate=True)
     if a.comando == "livello":
         pred = predittiva(cal, cong, rec, a.estrazioni)
         out = scomposizione_livello(cal, cong, rec, pred)
+    elif cong["protocollo"] == VERSIONE_PROTOCOLLO:
+        if a.comando == "robustezza":
+            out = {"protocollo": cong["protocollo"], "stagione": cong["stagione"],
+                   "esecuzioni": [{"seme": s, **esiti_decisivi(report_s16(cal, cong, rec, a.estrazioni, seme=s))}
+                                  for s in SEMI_ROBUSTEZZA]}
+        else:
+            pareggi = tuple(float(v) for v in a.pareggi.split(",")) if a.pareggi else ()
+            out = report_s16(cal, cong, rec, a.estrazioni, alternative=a.comando == "potenza", pareggi=pareggi)
+    elif a.comando == "robustezza":
+        raise SystemExit("robustezza: solo per il protocollo " + VERSIONE_PROTOCOLLO)
     else:
         fn = report if cong["protocollo"] == PROTOCOLLO_S13 else report_s15
-        out = fn(cal, cong, rec, a.estrazioni, alternative=a.comando == "potenza")
+        out = _pulito(fn(cal, cong, rec, a.estrazioni, alternative=a.comando == "potenza"))
     testo = json.dumps(out, indent=2, ensure_ascii=False)
     if a.uscita:
         # in cieco per l'autore: nel terminale solo righe di stato

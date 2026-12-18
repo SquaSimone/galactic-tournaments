@@ -97,7 +97,9 @@ def test_protocollo_s15_silver_a_parte_e_ipotesi(mondo, tmp_path):
             "FROM partite WHERE stagione = 12 AND giornata = 'Fase 2 - Girone A'"))
     f = tmp_path / "cong.json"
     V.main(["congela", "--stagione", "12", "--file", str(f), "--estrazioni", "2"])
-    assert json.loads(f.read_text(encoding="utf-8"))["protocollo"] == "preregistrazione-s15-1"
+    cong = json.loads(f.read_text(encoding="utf-8"))
+    cong["protocollo"] = "preregistrazione-s15-1"          # dalla S16 congela scrive s16-1
+    f.write_text(json.dumps(cong), encoding="utf-8")
     out_f = tmp_path / "report.json"
     # Le 6 partite di Silver Cup del test sono solo di girone e poche: nessuna
     # eliminazione (SE dei supplementari 0) e classi dei punteggi mai uscite
@@ -139,3 +141,88 @@ def test_protocollo_s13_resta_quello_di_allora(mondo, tmp_path):
     out = json.loads(out_f.read_text(encoding="utf-8"))
     assert out["protocollo"] == V.PROTOCOLLO_S13
     assert "silver_cup" not in out and "ipotesi_sigillate" not in out and "sensibilita_tutte_le_partite" not in out
+
+
+def _silver_nella_12(mondo):
+    """6 partite manuali della Silver Cup nella 12 (copie di un girone di Fase 2)."""
+    from sqlalchemy import text
+    with mondo.begin() as c:
+        c.execute(text(
+            "INSERT INTO partite (stagione, giornata, squadra_casa, risultato, squadra_trasferta, tipo, ordine, "
+            "\"Competizione\", campo, origine) SELECT stagione, 'Galactic Silver Cup - Girone A', squadra_casa, "
+            "risultato, squadra_trasferta, 'Galactic Silver Cup', ordine, 'galactic silver cup', 'Neutro', 'manuale' "
+            "FROM partite WHERE stagione = 12 AND giornata = 'Fase 2 - Girone A'"))
+
+
+def test_protocollo_s16_pareggi_su_tutte_le_partite(mondo, tmp_path):
+    """s16-1: congela scrive s16-1; una sola popolazione (Silver Cup compresa)
+    per il test principale e le metriche di controllo; il test principale è il
+    conteggio dei pareggi al 90' con p unilaterale ≤; secondarie che non
+    decidono. I conteggi osservati si rifanno a mano dai risultati."""
+    _silver_nella_12(mondo)
+    f = tmp_path / "cong.json"
+    V.main(["congela", "--stagione", "12", "--file", str(f), "--estrazioni", "3"])
+    assert json.loads(f.read_text(encoding="utf-8"))["protocollo"] == "preregistrazione-s16-1"
+    out_f = tmp_path / "report.json"
+    V.main(["valuta", "--stagione", "12", "--file", str(f), "--uscita", str(out_f)])
+    testo = out_f.read_text(encoding="utf-8")
+    assert "_valuta" not in testo and "_oss_xy" not in testo
+    out = json.loads(testo)
+    st = V.partite_manuali(12)
+    nov = [p.risultato.novanta for p in st.partite if p.risultato.novanta_osservato]
+    silver = [p.risultato.novanta for p in st.partite
+              if p.risultato.novanta_osservato and p.competizione == V.SILVER]
+    assert out["partite_90_noto"] == len(nov) and len(silver) == 6
+    tp = out["test_principale"]
+    assert tp["partite"] == len(nov) and tp["direzione"] == "minore"
+    assert tp["osservato"] == sum(x == y for x, y in nov)
+    assert tp["confermata"] == (tp["p_unilaterale"] < 0.05)
+    sec = out["secondarie"]
+    assert sec["pareggi_senza_silver_cup"]["partite"] == len(nov) - 6
+    assert sec["pareggi_senza_silver_cup"]["osservato"] == tp["osservato"] - sum(x == y for x, y in silver)
+    assert sec["due_a_uno"]["osservato"] == sum({x, y} == {1, 2} for x, y in nov)
+    assert sec["pareggi_senza_silver_cup"]["confermata"] is None and sec["due_a_uno"]["confermata"] is None
+    assert sec["silver_cup"]["partite"] == 6
+    assert all(r.get("fallimento") is None for r in sec["silver_cup"]["metriche"].values())
+    assert out["forma_condizionata_al_totale"]["test"].startswith("metrica di controllo")
+    assert isinstance(out["forma_condizionata_al_totale"]["fallimento"], bool)
+    forma, senza = out["forma_condizionata_al_totale"], sec["forma_senza_silver_cup"]
+    in_test = lambda righe: sum(x + y in (2, 3, 4) for x, y in righe)                  # noqa: E731
+    assert forma["partite_nel_test"] == in_test(nov)
+    assert senza["partite_nel_test"] == in_test(nov) - in_test(silver) and in_test(silver) > 0
+    assert senza["fallimento"] is None and senza["test"].startswith("secondaria")
+    assert "ipotesi_sigillate" not in out and "sensibilita_tutte_le_partite" not in out
+
+
+def test_s16_p_unilaterale_e_potenza():
+    """p = quota di simulate con conteggio ≤ osservato (≥ per il 2-1);
+    potenza = quota di stagioni alternative con p < 0,05."""
+    import numpy as np
+    nulla_x = np.array([[0, 0, 0, 0], [0, 0, 0, 1], [0, 1, 2, 3], [1, 0, 0, 1]])
+    nulla_y = np.array([[0, 0, 1, 1], [0, 1, 1, 1], [1, 0, 2, 3], [1, 0, 1, 1]])
+    # pareggi per stagione simulata: [2, 2, 2, 3]
+    pred = {"sim": (nulla_x, nulla_y), "sim_alt": {"meno": (np.array([[0, 0, 0, 0]] * 4), np.array([[1, 1, 1, 1]] * 4))}}
+    maschera = np.ones(4, bool)
+    r = V._test_unilaterale(pred, maschera, (np.array([0, 0, 1, 2]), np.array([0, 1, 1, 0])), "pareggi", "minore")
+    assert r["osservato"] == 2 and r["p_unilaterale"] == 0.75 and r["confermata"] is False
+    assert r["potenza"]["meno"] == {"potenza": 1.0, "mediana": 0.0}      # 0 pareggi: p = 0
+    r = V._test_unilaterale(pred, np.array([True, True, False, False]), (np.array([1, 1, 0, 0]), np.array([1, 1, 0, 0])),
+                            "pareggi", "minore")
+    assert r["partite"] == 2 and r["osservato"] == 2 and r["p_unilaterale"] == 1.0
+    due = V._test_unilaterale(pred, maschera, (np.array([2, 1, 0, 0]), np.array([1, 2, 0, 0])), "2-1", "maggiore")
+    assert due["osservato"] == 2 and due["p_unilaterale"] == 0.0            # nessuna simulata con 2-1
+
+
+def test_s16_potenza_con_meno_pareggi(mondo, tmp_path):
+    """Alternative di potenza della s16-1: la diagonale al 90' per f. Con
+    f = 0,5 i pareggi simulati calano e il test li coglie più spesso di f = 1."""
+    f = tmp_path / "cong.json"
+    V.main(["congela", "--stagione", "12", "--file", str(f), "--estrazioni", "4"])
+    out_f = tmp_path / "potenza.json"
+    V.main(["potenza", "--stagione", "12", "--file", str(f), "--calendario", "12", "--pareggi", "0.5,1",
+            "--uscita", str(out_f)])
+    tp = json.loads(out_f.read_text(encoding="utf-8"))["test_principale"]
+    meta, uno = tp["potenza"]["pareggi x0.5"], tp["potenza"]["pareggi x1"]
+    assert meta["mediana"] < 0.7 * uno["mediana"]
+    assert abs(uno["mediana"] - tp["mediana_attesa"]) < 0.2 * tp["mediana_attesa"]
+    assert meta["potenza"] == 1.0 and uno["potenza"] < 0.5
