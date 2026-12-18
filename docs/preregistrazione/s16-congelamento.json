@@ -1,0 +1,88 @@
+{
+  "protocollo": "preregistrazione-s16-1",
+  "stagione": 16,
+  "stagione_base": 15,
+  "commit": "87278d43a73b39a37fccc27528b6033cf5656f7a",
+  "modifiche_non_committate": false,
+  "sorgente_valutazione_sha256": "1b7a6f513ce0b7552e445644a14fb31e8e26d2b81dc4c019967306369ade1d25",
+  "stima_id": 7,
+  "stima_impronta": "4b13f52423ceb23272a280261a83fe2b0c2f4cb0d34bcbe23b0202221d8b3bf9",
+  "stima_versione_modello": "dinamico-2",
+  "dataset": {
+    "righe": 8888,
+    "sha256": "b5514cdad4fe0c7dad61f9c58742a14ac38c7709edeb6aff281788165fec672b"
+  },
+  "distribuzione": {
+    "versione": "congiunta-2",
+    "nomi": [
+      "gamma_2_casa",
+      "gamma_3_casa",
+      "gamma_4_casa",
+      "gamma_5_casa",
+      "gamma_2_trasf",
+      "gamma_3_trasf",
+      "gamma_4_trasf",
+      "gamma_5_trasf",
+      "psi_|1|",
+      "psi_+2",
+      "psi_+3",
+      "psi_>=+4",
+      "psi_-2",
+      "psi_-3",
+      "psi_<=-4",
+      "eta_eliminazioni"
+    ],
+    "parametri": [
+      -0.2347044496961374,
+      -0.6866137701719005,
+      -1.1780701722865115,
+      -2.255293250672724,
+      -0.39419976385730804,
+      -0.700432828571478,
+      -1.4497308088585406,
+      -2.279068143244168,
+      0.06707027283524089,
+      0.3478504921152326,
+      0.2352972283760614,
+      -0.47597649715105955,
+      0.5881698875146031,
+      0.1757174812109982,
+      -0.9677791489702253,
+      0.31821092790741623
+    ],
+    "r_supplementari": 0.5163770907947138,
+    "kappa_tie": 0.3083499753351266
+  },
+  "cursori": {
+    "conteggi": 1.0,
+    "scarto": 1.0,
+    "eliminazioni": 1.0
+  },
+  "deriva": {
+    "s": 0.03,
+    "phi": 0.7246361761406903,
+    "sigma_componente": 0.025537669402798314,
+    "rho": 0.9976,
+    "sigma_forza": 0.0361157184208378,
+    "sigma_stile": 0.0018862200500939198,
+    "cursore_richiamo": 1.0,
+    "funzione": "servizio.passo_assi"
+  },
+  "livello": {
+    "mu_medio": 0.43579831440849753,
+    "tau": 0.058130422173219,
+    "rho": 0.6,
+    "sigma": 0.04650433773857521
+  },
+  "motore": {
+    "versione_forma": "congiunta-2",
+    "versione_parser": "1",
+    "soglia_bordo": 1e-14,
+    "p_rigori_casa": 0.5,
+    "supporto": 40
+  },
+  "estrazioni": 1000,
+  "stagioni_per_estrazione": 2,
+  "seme": 20261120,
+  "numpy": "2.4.6"
+}

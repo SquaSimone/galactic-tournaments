@@ -226,7 +226,27 @@ Stima 7, `dinamico-2`, S1–S15, 8888 partite, resa corrente. Log sigillato:
 **Allegato degli attesi, versione provvisoria** (stima 7, calendario della
 S15, codice al commit `32b76b9`): `docs/preregistrazione/s16-attesi-sigillati.md`,
 SHA-256 `2eb6e53bfd8e9b7de75edcf9bca510b23186302e6af3cc4e0d41342c9aaa9909`.
-Il commit di questi due file si annota al congelamento.
+Commit di questi due file: `87278d4`.
+
+**S16 sotto test** dal 18/12/2026, 10:01 ora italiana (registro
+`stagioni_sotto_test`, id 3, autore in cieco), prima dei calendari. Controllo
+di sola lettura: i generatori di League, Cup, Kings League, Champions Cup e
+Silver Cup rispondono 200; forze, anteprima della deriva, frequenze della S16
+e storico del pannello rispondono 403.
+
+**Calendario al congelamento:** 436 partite della S16 senza risultati, tutte
+con origine manuale (fase a classifica della Galactic League 144, turno 1 della
+Galactic Cup 4, gironi della Kings League 108, fase 1 della Galactic Champions
+Cup 180; righe con id fino a 21732). Stima corrente 7.
+
+**Congelamento** il 18/12/2026 alle 10:27 ora italiana:
+`docs/preregistrazione/s16-congelamento.json`, SHA-256
+`4b6412c888a6515771924180aef817ea33f6e256dc5b31f5f1982a4da0ddbcea`, registrato
+in `congelamenti` (id 4, stesso SHA-256). Stima 7, impronta
+`4b13f52423ceb23272a280261a83fe2b0c2f4cb0d34bcbe23b0202221d8b3bf9`, 1000
+estrazioni, seme 20261120. Codice: commit `87278d4`, senza modifiche non
+committate. Committato e pubblicato subito, prima di ogni risultato, come da
+regola della sezione 9.
 
 Da compilare al congelamento: impronta della stima 7, commit del codice,
 SHA-256 del file di congelamento e dell'allegato (provvisorio e definitivo),
