@@ -206,6 +206,16 @@ committata e pubblicata il 18/12/2026, prima della stima 7 e di ogni riga
 della S16. Un file non può contenere l'hash del commit che lo crea: l'hash si
 annota qui con un secondo commit, subito dopo e sempre prima dei dati.
 
+- Commit `4c15af33212c19fd5f4015caf5da923d7b256649`, 18/12/2026 09:39:47
+  (+01:00), pubblicato con il push su `origin/simulatore/stima`.
+- SHA-256 dei file in quel commit (come salvati nel repository):
+  `docs/preregistrazione-s16.md`
+  `3531e86eb0d519caf31a08929cb6c5d04dfec7d2391a615d7ed80a31abcba450`;
+  `backend/src/simulazione/valuta_preregistrata.py`
+  `1b7a6f513ce0b7552e445644a14fb31e8e26d2b81dc4c019967306369ade1d25`.
+- Stato del DB a quel momento: nessuna riga della S16, stima corrente 6,
+  nessuna stagione sotto test.
+
 Da compilare al congelamento: impronta della stima 7, commit del codice,
 SHA-256 del file di congelamento e dell'allegato (provvisorio e definitivo),
 id nel registro, calendario al congelamento (righe per fase), cronologia.
