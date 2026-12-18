@@ -216,6 +216,18 @@ annota qui con un secondo commit, subito dopo e sempre prima dei dati.
 - Stato del DB a quel momento: nessuna riga della S16, stima corrente 6,
   nessuna stagione sotto test.
 
+**Stima 7** (18/12/2026, dopo il commit del protocollo). Backup prima del
+salvataggio: `db-backup/galactic_tournaments-2026-12-18-prima-della-stima-7.dump`,
+SHA-256 `16cbb003a42fc374825269fee2d1fd12a8092f97298c4b9f10f01a18e1cf3b3b`.
+Stima 7, `dinamico-2`, S1–S15, 8888 partite, resa corrente. Log sigillato:
+`docs/preregistrazione/stima-7.md`, SHA-256
+`86cce4978efde05e5dc525f7ba7b4affb5e37cfd3d591f5b3f1f5157fcb3ea94`.
+
+**Allegato degli attesi, versione provvisoria** (stima 7, calendario della
+S15, codice al commit `32b76b9`): `docs/preregistrazione/s16-attesi-sigillati.md`,
+SHA-256 `2eb6e53bfd8e9b7de75edcf9bca510b23186302e6af3cc4e0d41342c9aaa9909`.
+Il commit di questi due file si annota al congelamento.
+
 Da compilare al congelamento: impronta della stima 7, commit del codice,
 SHA-256 del file di congelamento e dell'allegato (provvisorio e definitivo),
 id nel registro, calendario al congelamento (righe per fase), cronologia.
