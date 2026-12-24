@@ -263,7 +263,76 @@ id nel registro, calendario al congelamento (righe per fase), cronologia.
 
 ## 11. Esito
 
-Da compilare dopo la valutazione.
+**Valutazione** del 23/12/2026, sul DB vero, a un thread, con il codice e il
+seme del congelamento. Nessun avviso di codice cambiato dopo il congelamento.
+La S16 completa ha 624 partite, tutte scritte a mano e tutte con il 90' noto.
+Le fasi hanno lo stesso numero di partite della S15 e le 436 righe del
+congelamento sono presenti con gli stessi id.
+
+- `s16-valutazione.json`, SHA-256
+  `43c5f790c6ae00426483192d3dbb52e19711221210c8631f04d8c607511d502d`
+  (11:41–14:32 UTC);
+- `s16-robustezza.json`, SHA-256
+  `3a57cdd6984633d0103d67cc624fca675e5700ded6eb69787bbacc91939ed17f`
+  (14:32–15:15 UTC).
+
+**Test principale: non confermato.** I pareggi al 90' sono 102 su 624
+partite, contro 114,0 attesi (mediana 114; quantile unilaterale al 5%: 97).
+p unilaterale = 0,140, sopra la soglia di 0,05.
+
+**Robustezza: decisione stabile rispetto al seme.** Tutte e 6 le esecuzioni
+danno la stessa decisione. I semi misurano solo l'errore Monte Carlo, non
+l'incertezza del modello. Il p del test principale con i 5 semi è 0,1395, 0,1375, 0,125,
+0,132 e 0,130; nessuna metrica di controllo fallisce in nessuna esecuzione.
+
+**Metriche di controllo: nessun fallimento.**
+
+| Metrica | Osservato | Atteso / intervallo al 95% | Esito |
+|---|---|---|---|
+| Gol al 90' per partita | 3,325 | 3,429 [3,099; 3,782] | dentro |
+| Log score M − A | 0,0013 | 0,0001 [−0,0025; 0,0029] | dentro |
+| Log score M − B | 0,269 | 0,237 [0,158; 0,320] | dentro |
+| DSS A − M | 0,0022 | 0,0002 [−0,0050; 0,0053] | dentro |
+| DSS B − M | 0,596 | 0,536 [0,348; 0,750] | dentro |
+| Forma condizionata al totale | Σz² = 7,24 | soglia 12,93 | p = 0,221 |
+
+Riportati, non decidono: supplementari 22 (attesi 25,3 [17; 34]), rigori 7
+(8,3 [3; 14]), tabella dei punteggi Σz² = 7,69 (p = 0,42), residuo del
+favorito −0,131 ([−0,259; 0,252]).
+
+**Analisi secondarie** (non decidono):
+
+- pareggi al 90' senza Silver Cup: 93 su 591, attesi 106,8, p unilaterale
+  0,086;
+- forma senza Silver Cup: Σz² = 7,44, p = 0,217. Gli scarti hanno lo stesso
+  segno della S14 (2-0 +6,3, 1-1 −6,3), ma sono circa metà;
+- 2-1 o 1-2 al 90': 90, attesi 97,5, p (verso maggiore) 0,80. Nessun eccesso;
+- Silver Cup da sola (33 partite): nessun valore fuori dall'intervallo.
+
+**Lettura.** L'osservato è il 10,5% sotto l'atteso (102 contro 114,0).
+Le alternative di potenza moltiplicano la diagonale al 90' e poi
+rinormalizzano, quindi riducono i pareggi meno del fattore. Sul calendario al
+congelamento (116,2 pareggi attesi) le mediane erano 107 con × 0,90 (−7,9%) e
+102 con × 0,85 (−12,2%): lo scarto osservato sta fra le due. La potenza contro
+queste alternative era 0,20 e 0,38. La S16 non conferma il difetto di
+pareggi; con una potenza tra 0,20 e 0,38 per le alternative considerate, il
+risultato non permette nemmeno di escluderlo. Lo scarto ha lo stesso segno
+della S14 e della S15. Questa è solo una descrizione, non una conferma:
+l'ipotesi è nata proprio da quelle stagioni.
+
+**Conseguenze, come dichiarate nella sezione 6.** Nessuna modifica al
+modello. Dopo due prove non confermate (S15 e S16) l'ipotesi si chiude; si
+riapre solo con un protocollo nuovo e motivato. Un protocollo così dovrebbe
+fissare prima il numero di stagioni nuove, in base alla potenza simulata, e
+fare una sola analisi finale. Secondo una stima approssimata del revisore,
+per arrivare all'80% di potenza servono almeno 4 stagioni contro × 0,85 e 8
+contro × 0,90. Non si combinano a posteriori S14–S16: non era previsto.
+
+**Fine del cieco** (23/12/2026). Backup prima della modifica al DB:
+`../db-backup/galactic_tournaments-2026-12-23-prima-della-fine-del-cieco-s16.dump`,
+SHA-256 `959bba8b5cc1232ed6554cf41105582db5d20ed0cce2257382b334db5b1b6a99`.
+Poi `sotto_test disattiva --stagione 16` con il report di valutazione: nessuna
+stagione sotto test; record e onorificenze comprendono la S16.
 
 ## Limiti dichiarati
 

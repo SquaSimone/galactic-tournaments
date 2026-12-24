@@ -1,0 +1,61 @@
+{
+  "protocollo": "preregistrazione-s16-1",
+  "stagione": 16,
+  "esecuzioni": [
+    {
+      "seme": 16001,
+      "test_principale_confermato": false,
+      "p_test_principale": 0.1395,
+      "gol_90_fallimento": false,
+      "logscore_M_meno_A_fallimento": false,
+      "logscore_M_meno_B_fallimento": false,
+      "dss_A_meno_M_fallimento": false,
+      "dss_B_meno_M_fallimento": false,
+      "forma_fallimento": false
+    },
+    {
+      "seme": 16002,
+      "test_principale_confermato": false,
+      "p_test_principale": 0.1375,
+      "gol_90_fallimento": false,
+      "logscore_M_meno_A_fallimento": false,
+      "logscore_M_meno_B_fallimento": false,
+      "dss_A_meno_M_fallimento": false,
+      "dss_B_meno_M_fallimento": false,
+      "forma_fallimento": false
+    },
+    {
+      "seme": 16003,
+      "test_principale_confermato": false,
+      "p_test_principale": 0.125,
+      "gol_90_fallimento": false,
+      "logscore_M_meno_A_fallimento": false,
+      "logscore_M_meno_B_fallimento": false,
+      "dss_A_meno_M_fallimento": false,
+      "dss_B_meno_M_fallimento": false,
+      "forma_fallimento": false
+    },
+    {
+      "seme": 16004,
+      "test_principale_confermato": false,
+      "p_test_principale": 0.132,
+      "gol_90_fallimento": false,
+      "logscore_M_meno_A_fallimento": false,
+      "logscore_M_meno_B_fallimento": false,
+      "dss_A_meno_M_fallimento": false,
+      "dss_B_meno_M_fallimento": false,
+      "forma_fallimento": false
+    },
+    {
+      "seme": 16005,
+      "test_principale_confermato": false,
+      "p_test_principale": 0.13,
+      "gol_90_fallimento": false,
+      "logscore_M_meno_A_fallimento": false,
+      "logscore_M_meno_B_fallimento": false,
+      "dss_A_meno_M_fallimento": false,
+      "dss_B_meno_M_fallimento": false,
+      "forma_fallimento": false
+    }
+  ]
+}
